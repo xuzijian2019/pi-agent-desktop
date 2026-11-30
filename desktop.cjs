@@ -6,6 +6,7 @@ const { createInterface } = require("node:readline");
 const loadModule = createJiti(__filename);
 const { collectCalls, draw } = loadModule("./renderer.ts");
 const { liveCall } = loadModule("./live.ts");
+const { shikiHighlightCache } = loadModule("pi-cc-extensions/extensions/renderer/tool/diff/shiki-highlight.ts");
 
 const { summaryEntry, turnSummary } = require("./turn-summary.cjs");
 
@@ -43,8 +44,17 @@ exports.render = async function ({ file, callId, width, expanded, theme }) {
   const { calls, cwd } = await load(file);
   const call = calls.get(callId);
   if (!call?.result || call.result.content?.some(item => item.type === "image")) return null;
-  return draw(call, theme, cwd, width, expanded);
+  return settled(() => draw(call, theme, cwd, width, expanded));
 };
+
+// The CLI repaints when Shiki's colours arrive; Desktop answers once, so wait for them (bounded).
+async function settled(paint) {
+  const first = paint();
+  const pending = [...(shikiHighlightCache.pending?.values() ?? [])].map(item => item.work);
+  if (!pending.length) return first;
+  await Promise.race([Promise.all(pending), new Promise(done => setTimeout(done, 2000))]);
+  return paint();
+}
 
 exports.renderLive = function ({ session, callId, width, expanded, theme }) {
   const call = liveCall(session, callId);
