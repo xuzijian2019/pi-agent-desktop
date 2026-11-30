@@ -1055,8 +1055,8 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, toolsPending
     // of the success styling.
     const pending = !result && (isStreaming || toolsPending);
     const native = <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} pending={pending} aborted={!result && !pending} />;
-    if (!sessionId || !result || result.content.some(item => item.type === "image") || isSubagentToolDetails(result.details) || tc.toolName === "save_to_downloads") return native;
-    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId}>{native}</OptionalCallView>;
+    if (!sessionId || result?.content.some(item => item.type === "image") || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads") return native;
+    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId} hasResult={Boolean(result)}>{native}</OptionalCallView>;
   }
   return null;
 }
