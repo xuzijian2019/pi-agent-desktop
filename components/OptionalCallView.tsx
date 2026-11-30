@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
 import { AnsiText } from "./AnsiText";
 
 let enabled = false;
@@ -17,11 +18,12 @@ export function useInlineCalls() {
   return useSyncExternalStore(subscribe, () => enabled, () => false);
 }
 
-export function OptionalCallView({ session, call, children }: { session: string; call: string; children: ReactNode }) {
+export function OptionalCallView({ session, call, hasResult, children }: { session: string; call: string; hasResult: boolean; children: ReactNode }) {
   const available = useInlineCalls();
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
-  const [expanded, setExpanded] = useState(false);
+  const expansionId = `${session}/${call}`;
+  const [expanded, setExpanded] = useState(() => isToolCallExpanded(expansionId));
   const [lines, setLines] = useState<string[] | null>(null);
   useEffect(() => {
     const el = host.current;
@@ -34,14 +36,30 @@ export function OptionalCallView({ session, call, children }: { session: string;
     if (!width || !available) return;
     const abort = new AbortController();
     const query = new URLSearchParams({ call, width: String(width), expanded: expanded ? "1" : "0" });
-    fetch(`/api/sessions/${encodeURIComponent(session)}/cc-calls?${query}`, { signal: abort.signal, cache: "no-store" })
-      .then(async response => response.ok && response.status !== 204 ? response.json() : null)
-      .then(value => { if (!abort.signal.aborted) setLines(Array.isArray(value) && value.length ? value : null); })
-      .catch(() => { if (!abort.signal.aborted) setLines(null); });
-    return () => abort.abort();
-  }, [session, call, expanded, width, available]);
+    let timer: ReturnType<typeof setTimeout>;
+    let misses = 0;
+    async function refresh() {
+      try {
+        const response = await fetch(`/api/sessions/${encodeURIComponent(session)}/cc-calls?${query}`, { signal: abort.signal, cache: "no-store" });
+        const value = response.ok && response.status !== 204 ? await response.json() : null;
+        if (abort.signal.aborted) return;
+        if (Array.isArray(value) && value.length) {
+          setLines(value);
+          misses = 0;
+          if (response.headers.get("X-Pi-Call-Live") === "1") timer = setTimeout(refresh, 500);
+        } else if (response.status === 200 && misses++ < 3) {
+          // The call can mount before execution starts or the final result reaches disk.
+          timer = setTimeout(refresh, 250);
+        } else setLines(null);
+      } catch {
+        if (!abort.signal.aborted) setLines(null);
+      }
+    }
+    void refresh();
+    return () => { abort.abort(); clearTimeout(timer); };
+  }, [session, call, hasResult, expanded, width, available]);
   return <div ref={host}>{lines ? <button type="button" aria-expanded={expanded}
     style={{ display: "block", maxWidth: "100%", overflow: "auto", textAlign: "left", background: "transparent",
       color: "var(--text)", border: 0, cursor: "pointer", padding: 0, font: "13px/1.55 var(--font-mono)", whiteSpace: "pre" }}
-    onClick={() => setExpanded(value => !value)}><AnsiText text={lines.join("\n")} /></button> : children}</div>;
+    onClick={() => { setToolCallExpanded(expansionId, !expanded); setExpanded(!expanded); }}><AnsiText text={lines.join("\n")} /></button> : children}</div>;
 }
