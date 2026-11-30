@@ -1587,9 +1587,9 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                     if (item.message.role === "assistant") item.node = () => renderMessage(item.idx, { showTimestamp: false, hideModel: true });
                   }
                   if (!isLiveTail && final?.role === "assistant") {
-                    const writtenFiles = getTurnWrittenFiles(final, messages.slice(userIdx + 1, finalAssistantIdx + 1), toolResultsMap, messageCwd);
+                    // With tools the footer carries the finish time and the changed files.
                     items[finalAssistantIdx - groupStartIdx].node = () => renderMessage(finalAssistantIdx, {
-                      writtenFiles, keepModel: true, recoverTruncation: endIdx === messages.length && !hasAssistantAnswer(final),
+                      keepModel: true, recoverTruncation: endIdx === messages.length && !hasAssistantAnswer(final),
                       ...(hasCalls ? { showTimestamp: false } : {}),
                     });
                   }
@@ -1601,7 +1601,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                   const sid = session?.id ?? sessionIdRef.current;
                   const anchor = entryIds[userIdx], last = entryIds[endIdx - 1];
                   if (!isLiveTail && sid && anchor && last && hasCalls) {
-                    rendered.push(<CcTurnFooter key={`cc-end-${sid}-${last}`} session={sid} anchor={anchor} last={last} />);
+                    rendered.push(<CcTurnFooter key={`cc-end-${sid}-${last}`} session={sid} anchor={anchor} last={last} onOpenFile={openFile} />);
                   }
                   idx = endIdx;
                   continue;
