@@ -11,6 +11,7 @@ const eslintConfig = [
       "test-results/**",
       "src-tauri/resources/server/**",
       "src-tauri/target/**",
+      "extensions/pi-desktop-ccstyle/**",
       // Generated, minified library bundles (scripts/build-preview-runtime.mjs).
       "public/preview-runtime/**",
     ],
