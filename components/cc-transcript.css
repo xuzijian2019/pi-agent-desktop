@@ -14,3 +14,8 @@
 .cc-working-stats { color: var(--text-dim); }
 .cc-spin { display: inline-block; animation: cc-pulse 1s ease-in-out infinite; }
 @keyframes cc-pulse { 50% { opacity: .35; } }
+.cc-turn-toggle { display: block; font: inherit; color: inherit; background: transparent; border: 0; border-left: 2px solid var(--text-dim); text-align: left; cursor: pointer; }
+.cc-turn-files { display: flex; flex-direction: column; padding: 4px 0 0 10px; }
+.cc-turn-files button { font: inherit; color: var(--text-muted); background: transparent; border: 0; padding: 1px 0; text-align: left; cursor: pointer; }
+.cc-turn-files button:hover strong { text-decoration: underline; }
+.cc-turn-files strong { color: var(--text); font-weight: 600; }
