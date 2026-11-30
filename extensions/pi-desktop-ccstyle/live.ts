@@ -1,5 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
+import { recordWrite } from "./renderer.ts";
 
 type LiveCall = {
   block: ToolCall;
@@ -18,6 +19,9 @@ export function liveCall(session: string, id: string) {
 }
 
 export function observeCalls(pi: ExtensionAPI) {
+  pi.on("tool_call", async (event, ctx) => {
+    if (event.toolName === "write" && typeof event.input?.path === "string") await recordWrite(event.toolCallId, ctx.cwd, event.input.path);
+  });
   pi.on("tool_execution_start", (event, ctx) => {
     if (event.parentToolCallId) return;
     const session = ctx.sessionManager.getSessionId();

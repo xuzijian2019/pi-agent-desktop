@@ -3,9 +3,30 @@ import type { SessionEntry, Theme } from "@earendil-works/pi-coding-agent";
 import { createCcstyleTool } from "pi-cc-extensions/extensions/renderer/tool/ccstyle-tool.ts";
 import { renderExpandedToolResult } from "pi-cc-extensions/extensions/renderer/tool/tool-io.ts";
 import { setToolVisualState } from "pi-cc-extensions/extensions/renderer/tool/tool-state.ts";
-import { WriteExecutionMetadataStore } from "pi-cc-extensions/extensions/renderer/tool/diff/write-execution.ts";
+import { MAX_COMPARABLE_WRITE_BYTES, WriteExecutionMetadataStore, type WriteExecutionMeta } from "pi-cc-extensions/extensions/renderer/tool/diff/write-execution.ts";
+import { lstat, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
 
-const metadata = new WriteExecutionMetadataStore();
+// Pi's extension loader and the Desktop route load this file separately; both must see one store.
+const storeKey = Symbol.for("pi-desktop-ccstyle.writes.v1");
+const shared = globalThis as typeof globalThis & { [storeKey]?: WriteExecutionMetadataStore };
+const metadata = shared[storeKey] ??= new WriteExecutionMetadataStore();
+
+/** What the CLI records before a write runs, so its diff can say created or overwritten. Kept in memory, as in the CLI. */
+export async function recordWrite(toolCallId: string, cwd: string, path: string) {
+  const file = resolve(cwd, path);
+  let meta: WriteExecutionMeta;
+  try {
+    const info = await lstat(file);
+    meta = !info.isFile() ? { fileExistedBeforeWrite: true, diffUnavailableReason: "previous path is not a regular file" }
+      : info.size > MAX_COMPARABLE_WRITE_BYTES ? { fileExistedBeforeWrite: true, diffUnavailableReason: `previous file exceeds ${MAX_COMPARABLE_WRITE_BYTES} bytes` }
+      : { fileExistedBeforeWrite: true, previousContent: new TextDecoder("utf-8", { fatal: true }).decode(await readFile(file)) };
+  } catch (error) {
+    meta = (error as NodeJS.ErrnoException)?.code === "ENOENT" ? { fileExistedBeforeWrite: false }
+      : { fileExistedBeforeWrite: true, diffUnavailableReason: "previous file is not comparable UTF-8 text" };
+  }
+  metadata.set(toolCallId, meta);
+}
 
 type Call = { block: ToolCall; result?: Pick<ToolResultMessage, "content" | "details" | "isError" | "durationMs"> };
 
@@ -40,7 +61,8 @@ export function draw(call: Call, theme: Theme, cwd: string, width: number, expan
   setToolVisualState(ctx, live ? "pending" : ctx.isError ? "error" : "success");
   const title = renderer.renderCall(ctx.args, theme, ctx);
   const header: string[] = title?.render(width) ?? [];
-  if (block.name === "write" && !live && !ctx.isError && typeof ctx.args.content === "string") {
+  // Without the pre-write record (a write from before this process) keep the plain count.
+  if (block.name === "write" && !live && !ctx.isError && typeof ctx.args.content === "string" && !metadata.get(block.id)) {
     const content = ctx.args.content;
     const count = content ? content.replace(/\r?\n$/, "").split("\n").length : 0;
     const summary = `${count} ${count === 1 ? "line" : "lines"} written`;
