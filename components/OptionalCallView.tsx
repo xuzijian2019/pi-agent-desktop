@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
 import { AnsiText } from "./AnsiText";
+
+export const ExpandedCallGroup = createContext(false);
 
 let enabled = false;
 let checked: Promise<void> | undefined;
@@ -23,7 +25,8 @@ export function OptionalCallView({ session, call, hasResult, children }: { sessi
   const host = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
   const expansionId = `${session}/${call}`;
-  const [expanded, setExpanded] = useState(() => isToolCallExpanded(expansionId));
+  const groupExpanded = useContext(ExpandedCallGroup);
+  const [expanded, setExpanded] = useState(() => groupExpanded || isToolCallExpanded(expansionId));
   const [lines, setLines] = useState<string[] | null>(null);
   useEffect(() => {
     const el = host.current;

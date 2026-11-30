@@ -533,7 +533,7 @@ test("reconnects active shell output to its streaming tool call", () => {
   assert.match(updateSource, /setActiveToolResults/);
   assert.match(updateSource, /content,/);
   assert.match(endSource, /setActiveToolResults[\s\S]*next\.delete\(id\)/);
-  assert.match(chatWindowSource, /new Map\(\[\.\.\.activeToolResults, \.\.\.settledToolResults\]\)/, "settled output replaces any active snapshot for the same call");
+  assert.match(chatWindowSource, /const map = new Map\(activeToolResults\)/);
   assert.match(chatWindowSource, /<MessageView message=\{streamState\.streamingMessage as AgentMessage\} toolResults=\{toolResultsMap\}/);
 });
 

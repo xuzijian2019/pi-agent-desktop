@@ -1,0 +1,9 @@
+.cc-batch, .cc-turn-end { font: 13px/1.55 var(--font-mono); color: var(--text-muted); margin: 6px 0 12px; }
+.cc-batch-toggle { display: block; max-width: 100%; font: inherit; color: inherit; background: transparent; border: 0; padding: 2px 0; text-align: left; cursor: pointer; }
+.cc-batch strong { color: var(--text); }
+.cc-batch-line { display: flex; align-items: baseline; gap: .5ch; white-space: nowrap; }
+.cc-call-args { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-ok { color: var(--success); }
+.cc-bad { color: var(--danger); }
+.cc-aborted { margin-bottom: 10px; }
+.cc-turn-summary { border-left: 2px solid var(--text-dim); padding-left: 8px; font-style: italic; }

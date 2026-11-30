@@ -13,6 +13,7 @@ import { buildComposerHistory } from "@/lib/composer-history";
 import { ConversationFind } from "./ConversationFind";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
+import { CcTurnFooter, renderCcSteps } from "./CcTranscript";
 import { useInlineCalls } from "./OptionalCallView";
 import { MessageView } from "./MessageView";
 import { ToolStepGroup } from "./ToolStepGroup";
@@ -248,10 +249,9 @@ function ProcessThinkingToggle({ t }: { t: (key: string, params?: Record<string,
 
 function ProcessDetailsGroup({ messageCount, toolCallCount, defaultExpanded = false, reveal = false, children, t }: { messageCount: number; toolCallCount: number; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
-  const inlineCalls = useInlineCalls();
   useLayoutEffect(() => {
-    if (reveal || inlineCalls) setExpanded(true);
-  }, [reveal, inlineCalls]);
+    if (reveal) setExpanded(true);
+  }, [reveal]);
   const parts = [t("chat.processDetails"), `${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
 
@@ -298,10 +298,10 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, defaultExpanded = fa
 }
 
 export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, workspaceUnavailable, onRecheckWorkspace, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onOpenModelsConfig, onContextUsageChange, onOpenFile, onOpenSession, panel = false, onSideSession, onSelectProject, projectOptions, onProjectChange, onProjectFilesImported, quoteSelectionEnabled = true, conversationNavigatorEnabled = true, initialPrompt, onInitialPromptConsumed, soundEnabled = true, playDoneSound = () => {}, unlockAudio }: Props) {
-  const inlineCalls = useInlineCalls();
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const chatOnly = workspaceKind === "chat" || session?.workspaceKind === "chat";
+  const inlineCalls = useInlineCalls();
   const messageRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
 
@@ -962,17 +962,15 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   // (the streaming message lives in streamState), so memoized MessageViews
   // skip re-rendering on every message_update event. An inline `new Map()`
   // here used to defeat MessageView's memo() on each streamed chunk.
-  const settledToolResults = useMemo(() => {
-    const map = new Map<string, ToolResultMessage>();
+  const toolResultsMap = useMemo(() => {
+    const map = new Map(activeToolResults);
     for (const msg of messages) {
       if (msg.role === "toolResult") {
         map.set((msg as ToolResultMessage).toolCallId, msg as ToolResultMessage);
       }
     }
     return map;
-  }, [messages]);
-  const toolResultsMap = useMemo(() => activeToolResults.size
-    ? new Map([...activeToolResults, ...settledToolResults]) : settledToolResults, [activeToolResults, settledToolResults]);
+  }, [activeToolResults, messages]);
   const inputHistory = useMemo(() => buildComposerHistory(messages), [messages]);
 
   const isEmptyNew = isNew && !loading && !error && messages.length === 0 && !streamState.isStreaming && !sessionBusy;
@@ -1532,11 +1530,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
               // A folded row also takes the refs of the steps inside, so the
               // conversation navigator and search still land somewhere visible.
               const pushToolSteps = (target: ReactNode[], items: Array<{ idx: number; message: AgentMessage; node: () => ReactNode }>, live: boolean) => {
-                for (const segment of groupToolSteps(items, ({ message }) => {
-                  if (inlineCalls && message.role === "assistant" && message.content.some(block =>
-                    block.type === "toolCall" && ["edit", "write", "apply_patch"].includes(block.toolName))) return "other";
-                  return stepKind(message);
-                }, { keepLastVisible: live && !inlineCalls })) {
+                for (const segment of groupToolSteps(items, (item) => stepKind(item.message), { keepLastVisible: live })) {
                   if (segment.kind === "single") {
                     target.push(segment.item.node());
                     continue;
@@ -1546,7 +1540,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                   target.push(
                     <ToolStepGroup
                       key={`tool-steps-${messageKeys[first.idx] ?? first.idx}`}
-                      summary={summarizeToolSteps(segment.items.map((item) => item.message), inlineCalls ? settledToolResults : toolResultsMap)}
+                      summary={summarizeToolSteps(segment.items.map((item) => item.message), toolResultsMap)}
                       running={live}
                       reveal={Boolean(pendingSearchScroll && segment.items.some((item) => entryIds[item.idx] === pendingSearchScroll.entryId))}
                       registerRef={refIndices.length > 0 ? (element) => { for (const refIndex of refIndices) messageRefs.current[refIndex] = element as HTMLDivElement | null; } : undefined}
@@ -1583,6 +1577,29 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                 const finalAssistantIdx = findFinalAssistantIndex(messages, userIdx, endIdx);
 
                 const isLiveTail = (sessionBusy || streamState.isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
+                if (inlineCalls) {
+                  const items = turnItems(groupStartIdx, endIdx);
+                  const final = messages[finalAssistantIdx];
+                  if (!isLiveTail && final?.role === "assistant") {
+                    const writtenFiles = getTurnWrittenFiles(final, messages.slice(userIdx + 1, finalAssistantIdx + 1), toolResultsMap, messageCwd);
+                    items[finalAssistantIdx - groupStartIdx].node = () => renderMessage(finalAssistantIdx, {
+                      writtenFiles, keepModel: true, recoverTruncation: endIdx === messages.length && !hasAssistantAnswer(final),
+                    });
+                  }
+                  rendered.push(...renderCcSteps(items, toolResultsMap, activeToolResults, isLiveTail,
+                    pendingSearchScroll ? entryIds.indexOf(pendingSearchScroll.entryId) : -1, i => messageKeys[i] ?? i, (i, el) => {
+                      const ref = visibleRefIndexByMessage.get(i);
+                      if (ref !== undefined) messageRefs.current[ref] = el;
+                    }));
+                  const sid = session?.id ?? sessionIdRef.current;
+                  const anchor = entryIds[userIdx], last = entryIds[endIdx - 1];
+                  if (!isLiveTail && sid && anchor && last && items.some(({ message }) =>
+                    message.role === "assistant" && message.content.some(block => block.type === "toolCall"))) {
+                    rendered.push(<CcTurnFooter key={`cc-end-${sid}-${last}`} session={sid} anchor={anchor} last={last} />);
+                  }
+                  idx = endIdx;
+                  continue;
+                }
                 if (finalAssistantIdx === -1 || isLiveTail) {
                   pushToolSteps(rendered, turnItems(groupStartIdx, endIdx), isLiveTail);
                   idx = endIdx;
