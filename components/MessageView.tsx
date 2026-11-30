@@ -1032,8 +1032,8 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     // means the run was interrupted before the tool finished — render that
     // honestly instead of the success styling.
     const native = <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} aborted={!isStreaming && !result} />;
-    if (!sessionId || !result || result.content.some(item => item.type === "image") || isSubagentToolDetails(result.details) || tc.toolName === "save_to_downloads") return native;
-    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId}>{native}</OptionalCallView>;
+    if (!sessionId || result?.content.some(item => item.type === "image") || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads") return native;
+    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId} hasResult={Boolean(result)}>{native}</OptionalCallView>;
   }
   return null;
 }

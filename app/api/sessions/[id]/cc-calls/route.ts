@@ -26,11 +26,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const query = new URL(req.url).searchParams;
     if (query.get("enabled") === "1") return Response.json(true, { headers: { "Cache-Control": "no-store" } });
     const renderer = process.getBuiltinModule("node:module").createRequire(manifest)("./desktop.cjs");
-    const file = await resolveSessionPath((await params).id);
+    const { id: session } = await params;
+    const options = { session, callId: query.get("call"), expanded: query.get("expanded") === "1",
+      width: Math.max(24, Math.min(180, Number(query.get("width")) || 80)), theme: extensionUiTheme() };
+    const live = renderer.renderLive?.(options);
+    if (live) return Response.json(live, { headers: { "Cache-Control": "no-store", "X-Pi-Call-Live": "1" } });
+    const file = await resolveSessionPath(session);
     if (!file) return Response.json(null);
-    const width = Math.max(24, Math.min(180, Number(query.get("width")) || 80));
-    const lines = await renderer.render({ file, callId: query.get("call"), width,
-      expanded: query.get("expanded") === "1", theme: extensionUiTheme() });
+    const lines = await renderer.render({ ...options, file });
     return Response.json(lines, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json(null, { status: 503 });

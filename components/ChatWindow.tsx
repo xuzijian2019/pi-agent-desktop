@@ -298,6 +298,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, defaultExpanded = fa
 }
 
 export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, onAgentEnd, onAttentionNeeded, onSessionCreated, onSessionForked, modelsRefreshKey, workspaceUnavailable, onRecheckWorkspace, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onOpenModelsConfig, onContextUsageChange, onOpenFile, onOpenSession, panel = false, onSideSession, onSelectProject, projectOptions, onProjectChange, onProjectFilesImported, quoteSelectionEnabled = true, conversationNavigatorEnabled = true, initialPrompt, onInitialPromptConsumed, soundEnabled = true, playDoneSound = () => {}, unlockAudio }: Props) {
+  const inlineCalls = useInlineCalls();
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const chatOnly = workspaceKind === "chat" || session?.workspaceKind === "chat";
@@ -961,15 +962,17 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   // (the streaming message lives in streamState), so memoized MessageViews
   // skip re-rendering on every message_update event. An inline `new Map()`
   // here used to defeat MessageView's memo() on each streamed chunk.
-  const toolResultsMap = useMemo(() => {
-    const map = new Map(activeToolResults);
+  const settledToolResults = useMemo(() => {
+    const map = new Map<string, ToolResultMessage>();
     for (const msg of messages) {
       if (msg.role === "toolResult") {
         map.set((msg as ToolResultMessage).toolCallId, msg as ToolResultMessage);
       }
     }
     return map;
-  }, [activeToolResults, messages]);
+  }, [messages]);
+  const toolResultsMap = useMemo(() => activeToolResults.size
+    ? new Map([...activeToolResults, ...settledToolResults]) : settledToolResults, [activeToolResults, settledToolResults]);
   const inputHistory = useMemo(() => buildComposerHistory(messages), [messages]);
 
   const isEmptyNew = isNew && !loading && !error && messages.length === 0 && !streamState.isStreaming && !sessionBusy;
@@ -1529,7 +1532,11 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
               // A folded row also takes the refs of the steps inside, so the
               // conversation navigator and search still land somewhere visible.
               const pushToolSteps = (target: ReactNode[], items: Array<{ idx: number; message: AgentMessage; node: () => ReactNode }>, live: boolean) => {
-                for (const segment of groupToolSteps(items, (item) => stepKind(item.message), { keepLastVisible: live })) {
+                for (const segment of groupToolSteps(items, ({ message }) => {
+                  if (inlineCalls && message.role === "assistant" && message.content.some(block =>
+                    block.type === "toolCall" && ["edit", "write", "apply_patch"].includes(block.toolName))) return "other";
+                  return stepKind(message);
+                }, { keepLastVisible: live && !inlineCalls })) {
                   if (segment.kind === "single") {
                     target.push(segment.item.node());
                     continue;
@@ -1539,7 +1546,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                   target.push(
                     <ToolStepGroup
                       key={`tool-steps-${messageKeys[first.idx] ?? first.idx}`}
-                      summary={summarizeToolSteps(segment.items.map((item) => item.message), toolResultsMap)}
+                      summary={summarizeToolSteps(segment.items.map((item) => item.message), inlineCalls ? settledToolResults : toolResultsMap)}
                       running={live}
                       reveal={Boolean(pendingSearchScroll && segment.items.some((item) => entryIds[item.idx] === pendingSearchScroll.entryId))}
                       registerRef={refIndices.length > 0 ? (element) => { for (const refIndex of refIndices) messageRefs.current[refIndex] = element as HTMLDivElement | null; } : undefined}
