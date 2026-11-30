@@ -8,7 +8,7 @@ function summaryEntry(entry) {
   const m = entry.message;
   const calls = [];
   if (m?.role === "assistant" && Array.isArray(m.content)) {
-    for (const part of m.content) if (part.type === "toolCall") calls.push({ name: part.name, path: part.arguments?.path ?? part.arguments?.file_path });
+    for (const part of m.content) if (part.type === "toolCall") calls.push({ id: part.id, name: part.name, path: part.arguments?.path ?? part.arguments?.file_path });
   }
   let failed = Number(m?.role === "toolResult" && m.isError === true);
   for (const call of Array.isArray(m?.nestedCalls?.calls) ? m.nestedCalls.calls : []) {
@@ -25,6 +25,7 @@ function turnSummary(entries, saved, lastId, anchorId) {
   if (!anchor || !entries.has(lastId)) return null;
   const run = new AgentRunSummary(anchor.at);
   let end = 0, aborted = false, finished;
+  const callIds = [];
   let id = lastId;
   const seen = new Set();
   while (id && id !== anchorId && !seen.has(id)) {
@@ -33,14 +34,17 @@ function turnSummary(entries, saved, lastId, anchorId) {
     if (!entry || entry.role === "user") return null;
     if (finished === undefined && (entry.role === "assistant" || entry.role === "toolResult")) finished = entry.finished;
     if (entry.aborted) aborted = true;
-    for (const call of entry.calls) run.recordToolStart(call.name, { path: call.path });
+    for (const call of entry.calls) {
+      run.recordToolStart(call.name, { path: call.path });
+      if (call.id) callIds.unshift(call.id);
+    }
     for (let n = 0; n < entry.failed; n++) run.recordToolResult(true);
     if (Number.isFinite(entry.at)) end = Math.max(end, entry.at);
     id = entry.parentId;
   }
   if (id !== anchorId || !run.toolCount || (!finished && !saved.has(lastId))) return null;
   const data = saved.get(lastId) ?? run.snapshot(end);
-  return { segments: summarySegments(data), duration: Number.isFinite(data.durationMs) ? formatDuration(data.durationMs) : "", done: formatTimestamp(data.endedAt), aborted };
+  return { callIds, segments: summarySegments(data), duration: Number.isFinite(data.durationMs) ? formatDuration(data.durationMs) : "", done: formatTimestamp(data.endedAt), aborted };
 }
 
 module.exports = { summaryEntry, turnSummary };
