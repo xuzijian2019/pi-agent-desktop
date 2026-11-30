@@ -3,6 +3,7 @@
 import { memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
+import { OptionalCallView } from "./OptionalCallView";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
@@ -1053,7 +1054,9 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, toolsPending
     // missing result means it was interrupted — render that honestly instead
     // of the success styling.
     const pending = !result && (isStreaming || toolsPending);
-    return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} pending={pending} aborted={!result && !pending} />;
+    const native = <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} pending={pending} aborted={!result && !pending} />;
+    if (!sessionId || !result || result.content.some(item => item.type === "image") || isSubagentToolDetails(result.details) || tc.toolName === "save_to_downloads") return native;
+    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId}>{native}</OptionalCallView>;
   }
   return null;
 }
