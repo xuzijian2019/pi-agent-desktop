@@ -1,0 +1,81 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const { mkdtemp, writeFile, appendFile, rm } = require("node:fs/promises");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
+const { render } = require("./desktop.cjs");
+const theme = { fg: (_key, text) => text, bg: (_key, text) => text, bold: text => text, getFgAnsi: () => "", getBgAnsi: () => "" };
+
+test("Code Mode keeps nested calls under one header, and a later result refreshes the index", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ccstyle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "history.jsonl");
+  const code = 'text(await tools.read({path:"hello.ts"}))';
+  const header = { type: "session", cwd: dir };
+  const entry = message => JSON.stringify({ type: "message", message }) + "\n";
+  await writeFile(file, JSON.stringify(header) + "\n" + entry({ role: "assistant", content: [{ type: "toolCall", name: "codemode", arguments: { code }, id: "c" }] }));
+  const request = { file, callId: "c", width: 80, theme, expanded: false };
+  assert.equal(await render(request), null);
+  await appendFile(file, entry({ role: "toolResult", toolCallId: "c", content: [{ type: "text", text: "hello" }],
+    details: { calls: [{ id: "c/1", status: "ok", name: "read", args: '{"path":"hello.ts"}' }] } }));
+  const folded = (await render(request)).join("\n");
+  assert.match(folded, /Read hello.ts/);
+  assert.doesNotMatch(folded, /await tools/);
+  assert.match((await render({ ...request, expanded: true })).join("\n"), /await tools.read/);
+  assert.equal(await render({ ...request, callId: "other" }), null);
+});
+
+test("live frames retain nested Code Mode progress and disappear when the run stops", () => {
+  const { createJiti } = require("jiti");
+  const { observeCalls } = createJiti(__filename)("./live.ts");
+  const { renderLive } = require("./desktop.cjs");
+  const handlers = new Map();
+  observeCalls({ on: (name, handler) => handlers.set(name, handler) });
+  const ctx = { sessionManager: { getSessionId: () => "live" }, cwd: "/project" };
+  const parent = { toolCallId: "c", toolName: "codemode", args: { code: "text(1)" } };
+  const request = { session: "live", callId: "c", theme, expanded: false, width: 100 };
+  handlers.get("tool_execution_start")(parent, ctx);
+  handlers.get("tool_execution_start")({ ...parent, toolCallId: "c/1", parentToolCallId: "c" }, ctx);
+  assert.equal(renderLive({ ...request, callId: "c/1" }), null);
+  assert.equal(renderLive({ ...request, session: "unrelated" }), null);
+  handlers.get("tool_execution_update")({ ...parent, partialResult: { content: [], details: {
+    calls: [{ id: "c/1", name: "read", args: '{"path":"config.ts"}', status: "ok" },
+      { id: "c/2", name: "bash", args: '{"command":"sleep 8"}', status: "running" }],
+  } } }, ctx);
+  const frame = renderLive(request).join("\n");
+  assert.match(frame, /Read config.ts/);
+  assert.match(frame, /1 call running/);
+  handlers.get("agent_end")({}, ctx);
+  assert.equal(renderLive(request), null);
+  handlers.get("tool_execution_start")(parent, ctx);
+  handlers.get("tool_execution_end")(parent, ctx);
+  assert.equal(renderLive(request), null);
+});
+
+test("a completed write reports the known line count and shows the recorded input", () => {
+  const { draw } = require("jiti").createJiti(__filename)("./renderer.ts");
+  const call = { block: { name: "write", id: "w", arguments: { path: "a.txt", content: "one\ntwo\n" } },
+    result: { content: [{ type: "text", text: "Wrote a.txt" }] } };
+  assert.match(draw(call, theme, "/project", 80, false).join("\n"), /2 lines written/);
+  assert.match(draw(call, theme, "/project", 80, true).join("\n"), /Wrote a.txt/);
+});
+
+test("turn totals follow the selected branch, count unique paths and use the recorded done time", () => {
+  const { summaryEntry, turnSummary } = require("./turn-summary.cjs");
+  const entries = new Map();
+  const add = (id, parentId, message) => entries.set(id, summaryEntry({ id, parentId, message }));
+  const read = { type: "toolCall", name: "read", arguments: { path: "a.ts" } };
+  add("u", null, { role: "user", timestamp: 1000 });
+  add("a", "u", { role: "assistant", content: [read, read], stopReason: "toolUse", timestamp: 1100 });
+  add("r", "a", { role: "toolResult", isError: true, timestamp: 2000 });
+  add("other", "r", { role: "assistant", content: [{ type: "toolCall", name: "write", arguments: { path: "other" } }] });
+  add("x", "r", { role: "assistant", content: [], stopReason: "aborted", timestamp: 7000 });
+  assert.equal(turnSummary(entries, new Map(), "r", "u"), null);
+  const summary = turnSummary(entries, new Map(), "x", "u");
+  assert.deepEqual(summary.segments.map(segment => segment.text), ["Read 1 file", "1 failed"]);
+  assert.equal(summary.aborted, true);
+  assert.equal(summary.duration, "6s");
+  assert.equal(turnSummary(entries, new Map(), "x", "other"), null);
+  const recorded = { commands: 1, reads: 2, failed: 2, durationMs: 9200, endedAt: 10200 };
+  assert.equal(turnSummary(entries, new Map([["x", recorded]]), "x", "u").duration, "9s");
+});

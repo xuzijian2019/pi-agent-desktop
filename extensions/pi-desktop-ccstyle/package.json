@@ -1,0 +1,36 @@
+{
+  "name": "pi-desktop-ccstyle",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "View tool calls with the ccstyle renderer in Pi Desktop.",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "files": [
+    "index.ts",
+    "renderer.ts",
+    "README.md",
+    "desktop.cjs",
+    "live.ts",
+    "turn-summary.cjs"
+  ],
+  "dependencies": {
+    "jiti": "2.7.0",
+    "pi-cc-extensions": "1.0.24"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@earendil-works/pi-tui": "^1.7.0"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-ai": "1.7.0",
+    "@earendil-works/pi-coding-agent": "1.7.0",
+    "@earendil-works/pi-tui": "1.7.0"
+  },
+  "scripts": {
+    "test": "node --test renderer.test.cjs"
+  }
+}
