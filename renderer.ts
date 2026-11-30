@@ -4,6 +4,7 @@ import { createCcstyleTool } from "pi-cc-extensions/extensions/renderer/tool/ccs
 import { renderExpandedToolResult } from "pi-cc-extensions/extensions/renderer/tool/tool-io.ts";
 import { setToolVisualState } from "pi-cc-extensions/extensions/renderer/tool/tool-state.ts";
 import { MAX_COMPARABLE_WRITE_BYTES, WriteExecutionMetadataStore, type WriteExecutionMeta } from "pi-cc-extensions/extensions/renderer/tool/diff/write-execution.ts";
+import { countWriteDiffStats } from "pi-cc-extensions/extensions/renderer/tool/diff/diff-write-render.ts";
 import { lstat, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
@@ -45,6 +46,41 @@ export function collectCalls(entries: Iterable<SessionEntry>) {
     }
   }
   return calls;
+}
+
+type TurnFile = { path: string; added?: number; removed?: number; created?: boolean };
+
+/** Files a turn's successful write/edit calls changed. Counts are left out when any call's change is unknown. */
+export function turnFiles(ids: string[], calls: Map<string, Call>, cwd: string): TurnFile[] {
+  const files = new Map<string, TurnFile & { known: boolean }>();
+  for (const id of ids) {
+    const call = calls.get(id);
+    const args = call?.block.arguments as Record<string, unknown> | undefined;
+    const target = args?.path ?? args?.file_path;
+    if (!call?.result || call.result.isError || typeof target !== "string" || !["write", "edit"].includes(call.block.name)) continue;
+    const path = resolve(cwd, target);
+    const meta = call.block.name === "write" ? metadata.get(id) : undefined;
+    const stats = call.block.name === "write"
+      ? countWriteDiffStats(args?.content as string | undefined, meta?.previousContent, meta?.fileExistedBeforeWrite)
+      : editStats(call.result.details);
+    const file = files.get(path) ?? { path, added: 0, removed: 0, known: true, created: meta ? !meta.fileExistedBeforeWrite : undefined };
+    file.known &&= Boolean(stats);
+    file.added = (file.added ?? 0) + (stats?.added ?? 0);
+    file.removed = (file.removed ?? 0) + (stats?.removed ?? 0);
+    files.set(path, file);
+  }
+  return [...files.values()].map(({ known, ...file }) => known ? file : { path: file.path, created: file.created });
+}
+
+function editStats(details: unknown) {
+  const diff = (details as { diff?: unknown } | undefined)?.diff;
+  if (typeof diff !== "string") return undefined;
+  const stats = { added: 0, removed: 0 };
+  for (const line of diff.split(/\r?\n/)) {
+    if (/^\+\s*\d+ /.test(line)) stats.added++;
+    else if (/^-\s*\d+ /.test(line)) stats.removed++;
+  }
+  return stats;
 }
 
 export function draw(call: Call, theme: Theme, cwd: string, width: number, expanded: boolean, startedAt?: number): string[] {
