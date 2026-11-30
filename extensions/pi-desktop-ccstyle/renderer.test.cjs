@@ -79,3 +79,19 @@ test("turn totals follow the selected branch, count unique paths and use the rec
   const recorded = { commands: 1, reads: 2, failed: 2, durationMs: 9200, endedAt: 10200 };
   assert.equal(turnSummary(entries, new Map([["x", recorded]]), "x", "u").duration, "9s");
 });
+
+test("an edit diff has its final Shiki colours on the first answer", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ccstyle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, "history.jsonl");
+  const entry = message => JSON.stringify({ type: "message", message }) + "\n";
+  const args = { path: join(dir, "a.py"), edits: [{ oldText: "def a():\n    return 1\n", newText: "def a():\n    return 2\n" }] };
+  await writeFile(file, JSON.stringify({ type: "session", cwd: dir }) + "\n"
+    + entry({ role: "assistant", content: [{ type: "toolCall", name: "edit", arguments: args, id: "e" }] })
+    + entry({ role: "toolResult", toolCallId: "e", content: [{ type: "text", text: "ok" }],
+      details: { diff: "-1 def a():\n-2     return 1\n+1 def a():\n+2     return 2" } }));
+  const request = { file, callId: "e", width: 80, theme, expanded: false };
+  const first = await render(request);
+  await new Promise(done => setTimeout(done, 2500));
+  assert.deepEqual(first, await render(request));
+});
