@@ -118,3 +118,25 @@ test("a write recorded before it ran shows the CLI's created or overwritten diff
   await handlers.get("tool_call")({ toolName: "write", toolCallId: "again", input: { path: "a.txt" } }, ctx);
   assert.match(drawWrite("again", lines(4)), /overwritten/);
 });
+
+test("turn files count recorded writes exactly and drop counts nobody knows", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ccstyle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { createJiti } = require("jiti");
+  const { recordWrite, turnFiles } = createJiti(__filename)("./renderer.ts");
+  await writeFile(join(dir, "old.txt"), "a\nb\nc\n");
+  await recordWrite("w1", dir, "old.txt");
+  await recordWrite("w2", dir, "new.txt");
+  const call = (id, name, args, details) => [id, { block: { id, name, arguments: args }, result: { content: [], details } }];
+  const calls = new Map([
+    call("w1", "write", { path: "old.txt", content: "a\nx\n" }),
+    call("w2", "write", { path: "new.txt", content: "1\n2\n" }),
+    call("e1", "edit", { path: "new.txt" }, { diff: "-1 1\n+1 one" }),
+    call("w3", "write", { path: "lost.txt", content: "z\n" }),
+  ]);
+  assert.deepEqual(turnFiles(["w1", "w2", "e1", "w3"], calls, dir), [
+    { path: join(dir, "old.txt"), added: 1, removed: 2, created: false },
+    { path: join(dir, "new.txt"), added: 3, removed: 1, created: true },
+    { path: join(dir, "lost.txt"), created: undefined },
+  ]);
+});
