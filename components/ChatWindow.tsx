@@ -1453,7 +1453,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                 if (idx === lastUserIdx) { (lastUserMsgRef as { current: HTMLDivElement | null }).current = el; }
               };
 
-              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; keepModel?: boolean } = {}): ReactNode => {
+              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; keepModel?: boolean; hideModel?: boolean } = {}): ReactNode => {
                 const msg = options.messageOverride ?? messages[idx];
                 // C1: a side chat's hidden boundary message is drawn as the line where it starts.
                 if (msg.role === "custom" && msg.customType === SIDE_BOUNDARY_MESSAGE_TYPE) return <SideChatDivider key="side-chat-divider" />;
@@ -1477,8 +1477,8 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                 if (options.showTimestamp !== undefined) showTimestamp = options.showTimestamp;
                 // The model name once per run of steps from one model: a 47-step turn
                 // repeated it 47 times (13% of the open turn). The answer keeps it.
-                let hideModel = false;
-                if (msg.role === "assistant" && !options.keepModel) {
+                let hideModel = Boolean(options.hideModel);
+                if (msg.role === "assistant" && !options.keepModel && !hideModel) {
                   const current = messages[idx] as AssistantMessage;
                   for (let j = idx - 1; j >= 0 && !isMessageGroupAnchor(messages[j]); j--) {
                     if (messages[j].role !== "assistant") continue;
@@ -1581,10 +1581,16 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                 if (inlineCalls) {
                   const items = turnItems(groupStartIdx, endIdx);
                   const final = messages[finalAssistantIdx];
+                  const hasCalls = items.some(({ message }) => message.role === "assistant" && message.content.some(block => block.type === "toolCall"));
+                  // Like the CLI, steps carry no model name or time; the turn footer says when it finished.
+                  for (const item of items) {
+                    if (item.message.role === "assistant") item.node = () => renderMessage(item.idx, { showTimestamp: false, hideModel: true });
+                  }
                   if (!isLiveTail && final?.role === "assistant") {
                     const writtenFiles = getTurnWrittenFiles(final, messages.slice(userIdx + 1, finalAssistantIdx + 1), toolResultsMap, messageCwd);
                     items[finalAssistantIdx - groupStartIdx].node = () => renderMessage(finalAssistantIdx, {
                       writtenFiles, keepModel: true, recoverTruncation: endIdx === messages.length && !hasAssistantAnswer(final),
+                      ...(hasCalls ? { showTimestamp: false } : {}),
                     });
                   }
                   rendered.push(...renderCcSteps(items, toolResultsMap, activeToolResults, isLiveTail,
@@ -1594,8 +1600,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                     }));
                   const sid = session?.id ?? sessionIdRef.current;
                   const anchor = entryIds[userIdx], last = entryIds[endIdx - 1];
-                  if (!isLiveTail && sid && anchor && last && items.some(({ message }) =>
-                    message.role === "assistant" && message.content.some(block => block.type === "toolCall"))) {
+                  if (!isLiveTail && sid && anchor && last && hasCalls) {
                     rendered.push(<CcTurnFooter key={`cc-end-${sid}-${last}`} session={sid} anchor={anchor} last={last} />);
                   }
                   idx = endIdx;
