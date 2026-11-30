@@ -27,6 +27,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     if (query.get("enabled") === "1") return Response.json(true, { headers: { "Cache-Control": "no-store" } });
     const renderer = process.getBuiltinModule("node:module").createRequire(manifest)("./desktop.cjs");
     const { id: session } = await params;
+    if (query.has("summary")) {
+      const file = await resolveSessionPath(session);
+      return Response.json(file ? await renderer.summary?.(file, query.get("summary"), query.get("anchor")) ?? null : null,
+        { headers: { "Cache-Control": "no-store" } });
+    }
     const options = { session, callId: query.get("call"), expanded: query.get("expanded") === "1",
       width: Math.max(24, Math.min(180, Number(query.get("width")) || 80)), theme: extensionUiTheme() };
     const live = renderer.renderLive?.(options);
