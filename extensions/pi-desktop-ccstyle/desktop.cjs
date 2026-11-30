@@ -4,7 +4,7 @@ const { createReadStream } = require("node:fs");
 const { stat } = require("node:fs/promises");
 const { createInterface } = require("node:readline");
 const loadModule = createJiti(__filename);
-const { collectCalls, draw } = loadModule("./renderer.ts");
+const { collectCalls, draw, turnFiles } = loadModule("./renderer.ts");
 const { liveCall } = loadModule("./live.ts");
 const { shikiHighlightCache } = loadModule("pi-cc-extensions/extensions/renderer/tool/diff/shiki-highlight.ts");
 
@@ -63,6 +63,9 @@ exports.renderLive = function ({ session, callId, width, expanded, theme }) {
 };
 
 exports.summary = async function (file, lastId, anchorId) {
-  const { entries, saved } = await load(file);
-  return turnSummary(entries, saved, lastId, anchorId);
+  const { entries, saved, calls, cwd } = await load(file);
+  const summary = turnSummary(entries, saved, lastId, anchorId);
+  if (!summary) return null;
+  const { callIds, ...rest } = summary;
+  return { ...rest, files: turnFiles(callIds, calls, cwd) };
 };
