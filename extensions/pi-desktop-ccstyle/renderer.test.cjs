@@ -95,3 +95,26 @@ test("an edit diff has its final Shiki colours on the first answer", async t => 
   await new Promise(done => setTimeout(done, 2500));
   assert.deepEqual(first, await render(request));
 });
+
+test("a write recorded before it ran shows the CLI's created or overwritten diff", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ccstyle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { createJiti } = require("jiti");
+  const { observeCalls } = createJiti(__filename)("./live.ts");
+  const { draw } = createJiti(__filename)("./renderer.ts");
+  const handlers = new Map();
+  observeCalls({ on: (name, handler) => handlers.set(name, handler) });
+  const ctx = { sessionManager: { getSessionId: () => "s" }, cwd: dir };
+  const lines = n => Array.from({ length: n }, (_, i) => `row ${i}`).join("\n") + "\n";
+  const drawWrite = (id, content) => draw({ block: { name: "write", id, arguments: { path: "a.txt", content } },
+    result: { content: [{ type: "text", text: "ok" }] } }, theme, dir, 80, false).join("\n");
+  await handlers.get("tool_call")({ toolName: "write", toolCallId: "new", input: { path: "a.txt" } }, ctx);
+  const created = drawWrite("new", lines(21));
+  assert.match(created, /\(\+21 -0\)/);
+  assert.match(created, /created/);
+  assert.match(created, /row 0/);
+  assert.match(created, /11 more diff lines/);
+  await writeFile(join(dir, "a.txt"), lines(3));
+  await handlers.get("tool_call")({ toolName: "write", toolCallId: "again", input: { path: "a.txt" } }, ctx);
+  assert.match(drawWrite("again", lines(4)), /overwritten/);
+});
