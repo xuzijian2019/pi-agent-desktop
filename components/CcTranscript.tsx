@@ -96,10 +96,19 @@ function MultipleTools({ calls, thoughts, results, active, live, reveal, registe
   </div>;
 }
 
-type Summary = { segments: { text: string; tone: string }[]; duration: string; done: string; aborted: boolean };
+type TurnFile = { path: string; added?: number; removed?: number; created?: boolean };
+type Summary = { segments: { text: string; tone: string }[]; duration: string; done: string; aborted: boolean; files?: TurnFile[] };
 
-export function CcTurnFooter({ session, anchor, last }: { session: string; anchor: string; last: string }) {
+function baseName(path: string) {
+  return path.split(/[\\/]/).pop() || path;
+}
+
+/** The CLI's turn summary; when the turn changed files it opens a list of them (Desktop's file card, folded in). */
+export function CcTurnFooter({ session, anchor, last, onOpenFile }: {
+  session: string; anchor: string; last: string; onOpenFile?: (path: string) => void;
+}) {
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     const params = new URLSearchParams({ anchor, summary: last });
@@ -110,12 +119,21 @@ export function CcTurnFooter({ session, anchor, last }: { session: string; ancho
     return () => controller.abort();
   }, [session, anchor, last]);
   if (!summary?.segments?.length) return null;
+  const files = summary.files ?? [];
+  const line = <>{summary.segments.map(({ text, tone }, index) => <span key={index}>
+    {index > 0 && ", "}{text.split(/(\d+)/).map((part, i) => i % 2
+      ? <b key={i} className={tone === "failed" ? "cc-bad" : "cc-ok"}>{part}</b> : part)}
+  </span>)}{summary.duration && ` · ${summary.duration}`}{summary.done && ` · done ${summary.done}`}</>;
   return <div className="cc-turn-end">
     {summary.aborted && <div className="cc-bad cc-aborted">Operation aborted</div>}
-    <div className="cc-turn-summary">{summary.segments.map(({ text, tone }, index) => <span key={index}>
-      {index > 0 && ", "}{text.split(/(\d+)/).map((part, i) => i % 2
-        ? <b key={i} className={tone === "failed" ? "cc-bad" : "cc-ok"}>{part}</b> : part)}
-    </span>)}{summary.duration && ` · ${summary.duration}`}{summary.done && ` · done ${summary.done}`}</div>
+    {files.length ? <button type="button" className="cc-turn-summary cc-turn-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {line} · {open ? "hide files" : "click to show files"}
+    </button> : <div className="cc-turn-summary">{line}</div>}
+    {open && <div className="cc-turn-files">{files.map((file, i) => <button type="button" key={file.path} title={file.path} onClick={() => onOpenFile?.(file.path)}>
+      <span aria-hidden="true">{i + 1 === files.length ? "└" : "├"} </span><strong>{baseName(file.path)}</strong>
+      {file.added !== undefined && <> <span className="cc-ok">+{file.added}</span> <span className="cc-bad">-{file.removed ?? 0}</span></>}
+      {file.created !== undefined && <span> · {file.created ? "created" : "updated"}</span>}
+    </button>)}</div>}
   </div>;
 }
 
