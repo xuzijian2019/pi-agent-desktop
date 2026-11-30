@@ -7,3 +7,10 @@
 .cc-bad { color: var(--danger); }
 .cc-aborted { margin-bottom: 10px; }
 .cc-turn-summary { border-left: 2px solid var(--text-dim); padding-left: 8px; font-style: italic; }
+.cc-thought { font-family: var(--font-sans, inherit); font-style: italic; color: var(--text-dim); white-space: pre-wrap; margin: 0 0 6px; }
+.cc-pending, .cc-working { font: 13px/1.55 var(--font-mono); color: var(--text-muted); margin: 6px 0; }
+.cc-pending strong { color: var(--text); }
+.cc-working { margin: 8px 0 4px; }
+.cc-working-stats { color: var(--text-dim); }
+.cc-spin { display: inline-block; animation: cc-pulse 1s ease-in-out infinite; }
+@keyframes cc-pulse { 50% { opacity: .35; } }
