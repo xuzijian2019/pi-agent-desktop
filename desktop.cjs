@@ -1,0 +1,58 @@
+// Loaded by the optional Desktop adapter from the globally installed local package.
+const { createJiti } = require("jiti");
+const { createReadStream } = require("node:fs");
+const { stat } = require("node:fs/promises");
+const { createInterface } = require("node:readline");
+const loadModule = createJiti(__filename);
+const { collectCalls, draw } = loadModule("./renderer.ts");
+const { liveCall } = loadModule("./live.ts");
+
+const { summaryEntry, turnSummary } = require("./turn-summary.cjs");
+
+let cached;
+async function load(file) {
+  const info = await stat(file);
+  const key = JSON.stringify([file, info.ino, info.size, info.mtimeMs]);
+  if (cached?.key === key) return cached.value;
+  const value = (async () => {
+    const messages = [];
+    const entries = new Map();
+    const saved = new Map();
+    let cwd = "";
+    const stream = createReadStream(file, { encoding: "utf8" });
+    try {
+      for await (const line of createInterface({ input: stream, crlfDelay: Infinity })) {
+        let entry;
+        try { entry = JSON.parse(line); } catch { continue; }
+        if (entry.type === "session") cwd = entry.cwd;
+        if (entry.type === "message" && ["assistant", "toolResult"].includes(entry.message?.role)) messages.push(entry);
+        if (entry.id) entries.set(entry.id, summaryEntry(entry));
+        if (entry.type === "custom" && entry.customType === "agent-summary" && entry.data) saved.set(entry.parentId, entry.data);
+      }
+      return { cwd, entries, saved, calls: collectCalls(messages) };
+    } finally { stream.destroy(); }
+  })();
+  cached = { key, value };
+  try { return await value; } catch (error) {
+    if (cached?.value === value) cached = undefined;
+    throw error;
+  }
+}
+
+exports.render = async function ({ file, callId, width, expanded, theme }) {
+  const { calls, cwd } = await load(file);
+  const call = calls.get(callId);
+  if (!call?.result || call.result.content?.some(item => item.type === "image")) return null;
+  return draw(call, theme, cwd, width, expanded);
+};
+
+exports.renderLive = function ({ session, callId, width, expanded, theme }) {
+  const call = liveCall(session, callId);
+  if (!call || call.result.content?.some(item => item.type === "image")) return null;
+  return draw(call, theme, call.cwd, width, expanded, call.startedAt);
+};
+
+exports.summary = async function (file, lastId, anchorId) {
+  const { entries, saved } = await load(file);
+  return turnSummary(entries, saved, lastId, anchorId);
+};
