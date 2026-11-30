@@ -3,6 +3,7 @@
 import { memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
+import { OptionalCallView } from "./OptionalCallView";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
@@ -1030,7 +1031,9 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     // A loaded (non-streaming) message whose toolCall has no paired result
     // means the run was interrupted before the tool finished — render that
     // honestly instead of the success styling.
-    return <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} aborted={!isStreaming && !result} />;
+    const native = <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} aborted={!isStreaming && !result} />;
+    if (!sessionId || !result || result.content.some(item => item.type === "image") || isSubagentToolDetails(result.details) || tc.toolName === "save_to_downloads") return native;
+    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId}>{native}</OptionalCallView>;
   }
   return null;
 }

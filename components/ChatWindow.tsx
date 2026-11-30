@@ -13,6 +13,7 @@ import { buildComposerHistory } from "@/lib/composer-history";
 import { ConversationFind } from "./ConversationFind";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
+import { useInlineCalls } from "./OptionalCallView";
 import { MessageView } from "./MessageView";
 import { ToolStepGroup } from "./ToolStepGroup";
 import { useProcessThinking } from "@/hooks/useProcessThinking";
@@ -247,9 +248,10 @@ function ProcessThinkingToggle({ t }: { t: (key: string, params?: Record<string,
 
 function ProcessDetailsGroup({ messageCount, toolCallCount, defaultExpanded = false, reveal = false, children, t }: { messageCount: number; toolCallCount: number; defaultExpanded?: boolean; reveal?: boolean; children: ReactNode; t: (key: string, params?: Record<string, string | number>) => string }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const inlineCalls = useInlineCalls();
   useLayoutEffect(() => {
-    if (reveal) setExpanded(true);
-  }, [reveal]);
+    if (reveal || inlineCalls) setExpanded(true);
+  }, [reveal, inlineCalls]);
   const parts = [t("chat.processDetails"), `${messageCount} ${t(messageCount === 1 ? "chat.message" : "chat.messages")}`];
   if (toolCallCount > 0) parts.push(`${toolCallCount} ${t(toolCallCount === 1 ? "chat.toolCall" : "chat.toolCalls")}`);
 
