@@ -5,7 +5,8 @@ import type { AgentMessage, ToolCallContent, ToolResultMessage } from "@/lib/typ
 import { codemodeCalls, codemodeScriptPreview } from "@/lib/codemode-view";
 import { groupToolSteps, stepKind } from "@/lib/tool-step-groups";
 import { getToolPreview } from "./MessageView";
-import { ExpandedCallGroup } from "./OptionalCallView";
+import { ExpandedCallGroup, label, useCcStepThinking } from "./OptionalCallView";
+import { useNow } from "./CcWorkingLine";
 
 type Item = { idx: number; message: AgentMessage; node: () => ReactNode };
 type Results = ReadonlyMap<string, ToolResultMessage>;
@@ -19,8 +20,18 @@ function kind(item: Item) {
   return stepKind(item.message);
 }
 
-function label(name: string) {
-  return name.charAt(0).toUpperCase() + name.slice(1);
+// When each executing call was first seen, so a remount keeps counting (a reload restarts it).
+const firstSeen = new Map<string, number>();
+
+function formatDuration(ms: number) {
+  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+function thoughtsIn(item: Item) {
+  return item.message.role === "assistant"
+    // A saved step carries only a preview (`deferred`); expanding the group loads the full text.
+    ? item.message.content.flatMap(block => block.type === "thinking" && block.thinking.trim()
+      ? [block.thinking.trim() + (block.deferred ? " …" : "")] : []) : [];
 }
 
 function callPreview(call: ToolCallContent, result?: ToolResultMessage) {
@@ -35,13 +46,14 @@ function callPreview(call: ToolCallContent, result?: ToolResultMessage) {
     running && total > running ? `${total - running} done` : "", failed ? `${failed} failed` : ""].filter(Boolean).join(" · ");
 }
 
-function MultipleTools({ calls, results, active, live, reveal, register, children }: {
-  calls: ToolCallContent[]; results: Results; active: Results; live: boolean; reveal: boolean;
+function MultipleTools({ calls, thoughts, results, active, live, reveal, register, children }: {
+  calls: ToolCallContent[]; thoughts: string[]; results: Results; active: Results; live: boolean; reveal: boolean;
   register: (element: HTMLDivElement | null) => void; children: () => ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => { if (reveal) setExpanded(true); }, [reveal]);
   const open = expanded || reveal;
+  const showThoughts = useCcStepThinking();
   const names = new Map<string, number>();
   const settled = (call: ToolCallContent) => {
     const result = results.get(call.toolCallId);
@@ -55,7 +67,9 @@ function MultipleTools({ calls, results, active, live, reveal, register, childre
     else if (result.isError) failed++;
     else done++;
   }
+  const now = useNow(1000, live);
   return <div className="cc-batch" ref={open ? undefined : register}>
+    {!open && showThoughts && thoughts.map((text, i) => <div className="cc-thought" key={i}>{text}</div>)}
     <button className="cc-batch-toggle" type="button" aria-expanded={open} onClick={() => setExpanded(!open)}>
       <span aria-hidden="true" className={failed ? "cc-bad" : pending ? "" : "cc-ok"}>●</span>{" "}
       <strong>Multiple Tools: </strong>
@@ -65,12 +79,16 @@ function MultipleTools({ calls, results, active, live, reveal, register, childre
       {[...names].map(([name, count]) => `${label(name)}×${count}`).join(", ")} · {open ? "show less" : "click to show more"}
       {!open && calls.map((call, i) => {
         const result = settled(call);
-        const duration = result?.durationMs;
+        // Only a call the stream reports executing counts up; one that ended waits for its saved result.
+        const running = !result && live && active.has(call.toolCallId);
+        let started = firstSeen.get(call.toolCallId);
+        if (running && started === undefined) firstSeen.set(call.toolCallId, started = now);
+        const duration = result ? result.durationMs : running && started !== undefined ? now - started : undefined;
         return <span className="cc-batch-line" key={call.toolCallId}>
           <span aria-hidden="true">{i + 1 === calls.length ? "└" : "├"} </span>
-          <span className={result ? result.isError ? "cc-bad" : "cc-ok" : ""}>{result ? result.isError ? "✗" : "✓" : live ? "◌" : "–"}</span>{" "}
+          <span className={result ? result.isError ? "cc-bad" : "cc-ok" : live ? "cc-spin" : ""}>{result ? result.isError ? "✗" : "✓" : live ? "⋮" : "–"}</span>{" "}
           <strong>{label(call.toolName)}</strong> <span className="cc-call-args">{callPreview(call, results.get(call.toolCallId))}</span>
-          {duration !== undefined && ["bash", "powershell"].includes(call.toolName) && <span> · {(duration / 1000).toFixed(1)}s</span>}
+          {duration !== undefined && (!result || ["bash", "powershell"].includes(call.toolName)) && <span> · {formatDuration(duration)}</span>}
         </span>;
       })}
     </button>
@@ -107,7 +125,7 @@ export function renderCcSteps(items: Item[], results: Results, active: Results, 
     const members = segment.kind === "group" ? segment.items : [segment.item];
     const calls = members.flatMap(callsIn);
     if (segment.kind === "single" && (calls.length < 2 || kind(segment.item) !== "tool")) return segment.item.node();
-    return <MultipleTools key={`cc-group-${keyFor(members[0].idx)}`} calls={calls} results={results} active={active} live={live}
+    return <MultipleTools key={`cc-group-${keyFor(members[0].idx)}`} calls={calls} thoughts={members.flatMap(thoughtsIn)} results={results} active={active} live={live}
       reveal={members.some(item => item.idx === searchIndex)}
       register={el => { for (const item of members) register(item.idx, el); }}>
       {() => members.map(item => item.node())}

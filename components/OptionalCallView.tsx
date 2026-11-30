@@ -2,6 +2,8 @@
 
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansion";
+import { APP_PREF_KEYS, getPref } from "@/lib/app-prefs";
+import { useProcessThinking } from "@/hooks/useProcessThinking";
 import { AnsiText } from "./AnsiText";
 
 export const ExpandedCallGroup = createContext(false);
@@ -18,6 +20,23 @@ function subscribe(listener: () => void) {
 }
 export function useInlineCalls() {
   return useSyncExternalStore(subscribe, () => enabled, () => false);
+}
+
+export function label(name: string) {
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** Step thinking shows like the CLI's italic lines, unless the user chose to hide it. */
+export function useCcStepThinking() {
+  const inline = useInlineCalls();
+  const { show } = useProcessThinking();
+  return show || (inline && getPref(APP_PREF_KEYS.processThinking) !== "hide");
+}
+
+/** The CLI's line for a call whose arguments are still streaming; the host card without the package. */
+export function PendingCallView({ name, preview, children }: { name: string; preview: string; children: ReactNode }) {
+  if (!useInlineCalls()) return children;
+  return <div className="cc-pending"><span aria-hidden="true" className="cc-spin">⋮</span> <strong>{label(name)}</strong> {preview || "..."}</div>;
 }
 
 export function OptionalCallView({ session, call, hasResult, children }: { session: string; call: string; hasResult: boolean; children: ReactNode }) {

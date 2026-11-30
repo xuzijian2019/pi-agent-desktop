@@ -15,6 +15,7 @@ import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-fi
 import { buildQuotedSelection } from "@/lib/quoted-selection";
 import { CcTurnFooter, renderCcSteps } from "./CcTranscript";
 import { useInlineCalls } from "./OptionalCallView";
+import { CcWorkingLine } from "./CcWorkingLine";
 import { MessageView } from "./MessageView";
 import { ToolStepGroup } from "./ToolStepGroup";
 import { useProcessThinking } from "@/hooks/useProcessThinking";
@@ -1693,7 +1694,8 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
               <MessageView message={streamState.streamingMessage as AgentMessage} toolResults={toolResultsMap} isStreaming modelNames={modelNames} cwd={messageCwd} onOpenFile={openFile} onOpenSession={onOpenSession} />
             )}
 
-            {agentRunning && !hasStreamingContent && (agentPhase || isCompacting) && (
+            {inlineCalls && agentRunning && <CcWorkingLine label={phaseLabel(agentPhase, t, isCompacting)} messages={messages} streaming={streamState.streamingMessage} />}
+            {!inlineCalls && agentRunning && !hasStreamingContent && (agentPhase || isCompacting) && (
               <div className="break-words py-2 text-[13px] text-text-muted">
                 <span className="animate-[pulse_1.5s_infinite]">{phaseLabel(agentPhase, t, isCompacting)}</span>
               </div>

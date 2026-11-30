@@ -21,3 +21,27 @@ test("only adjacent tools share a tree and a single assistant entry can contain 
   for (const idx of [1, 2, 5]) assert.ok(html.includes(`step ${idx}`));
   assert.ok(!html.includes("step 0"));
 });
+
+test("a group times only executing calls and keeps short durations in ms", () => {
+  const tool = (name, id) => ({ type: "toolCall", toolName: name, toolCallId: id, input: { command: id } });
+  const items = [{ idx: 0, node: () => "", message: { role: "assistant", content: [
+    { type: "thinking", thinking: "Plan the reads.", deferred: true }, tool("bash", "a"), tool("bash", "b"), tool("bash", "c")] } }];
+  const active = new Map([["b", { content: [] }]]);
+  const results = new Map([["a", { durationMs: 31 }], ["b", active.get("b")]]);
+  const html = renderToStaticMarkup(renderCcSteps(items, results, active, true, -1, i => i, () => {}));
+  assert.match(html, />a<\/span>.*?31ms/);
+  assert.match(html, />b<\/span><span> · 0ms/);
+  assert.doesNotMatch(html, />c<\/span><span> ·/);
+});
+
+test("the working line counts the running turn's output and its elapsed time", async () => {
+  const { turnProgress, formatElapsed } = await jiti.import("./CcWorkingLine.tsx");
+  const messages = [
+    { role: "assistant", content: [], usage: { output: 999 } },
+    { role: "user", content: "go", timestamp: 1000 },
+    { role: "assistant", content: [], usage: { output: 200 } },
+  ];
+  assert.deepEqual(turnProgress(messages, { role: "assistant", content: [{ type: "text", text: "x".repeat(40) }] }), { startedAt: 1000, tokens: 210 });
+  assert.equal(formatElapsed(5400), "5s");
+  assert.equal(formatElapsed(63000), "1m 3s");
+});

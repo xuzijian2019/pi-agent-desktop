@@ -3,14 +3,13 @@
 import { memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
-import { OptionalCallView } from "./OptionalCallView";
+import { OptionalCallView, PendingCallView, useCcStepThinking } from "./OptionalCallView";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useDiffViewMode } from "@/hooks/useDiffViewMode";
-import { useProcessThinking } from "@/hooks/useProcessThinking";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, getThinkingPreview, hasAssistantAnswer, isAssistantTruncated, isEmptyThinkingBlock, showsStepThinking } from "@/lib/message-display";
 import { isThinkingLevelRefusal, refusalAllowedValues } from "@/lib/thinking-level-error";
@@ -697,7 +696,7 @@ function AssistantMessageView({
 }) {
   const { t, locale } = useI18n();
   const time = showTimestamp ? formatTime(message.timestamp, locale) : null;
-  const { show: showProcessThinking } = useProcessThinking();
+  const showProcessThinking = useCcStepThinking();
   const blockItems = useMemo(() => {
     const items = (message.content ?? [])
       .map((block, originalIndex) => ({ block, originalIndex }))
@@ -1032,6 +1031,7 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, streamingDur
     // means the run was interrupted before the tool finished — render that
     // honestly instead of the success styling.
     const native = <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} aborted={!isStreaming && !result} />;
+    if (isStreaming && !result) return <PendingCallView name={tc.toolName} preview={getToolPreview(tc)}>{native}</PendingCallView>;
     if (!sessionId || result?.content.some(item => item.type === "image") || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads") return native;
     return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId} hasResult={Boolean(result)}>{native}</OptionalCallView>;
   }
