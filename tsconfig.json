@@ -41,6 +41,7 @@
   "exclude": [
     "node_modules",
     "demo",
+    "extensions/pi-desktop-ccstyle",
     "test-results"
   ]
 }
