@@ -6,6 +6,7 @@ import { codemodeCalls, codemodeScriptPreview } from "@/lib/codemode-view";
 import { groupToolSteps, stepKind } from "@/lib/tool-step-groups";
 import { getToolPreview } from "./MessageView";
 import { ExpandedCallGroup, label, useCcStepThinking } from "./OptionalCallView";
+import { useCcstyleRendererReady } from "@/hooks/useCcstyleMode";
 import { useNow } from "./CcWorkingLine";
 
 type Item = { idx: number; message: AgentMessage; node: () => ReactNode };
@@ -107,9 +108,11 @@ function baseName(path: string) {
 export function CcTurnFooter({ session, anchor, last, onOpenFile }: {
   session: string; anchor: string; last: string; onOpenFile?: (path: string) => void;
 }) {
+  const rendererReady = useCcstyleRendererReady();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
+    if (!rendererReady) return;
     const controller = new AbortController();
     const params = new URLSearchParams({ anchor, summary: last });
     fetch(`/api/sessions/${encodeURIComponent(session)}/cc-calls?${params}`, { signal: controller.signal, cache: "no-store" })
@@ -117,8 +120,8 @@ export function CcTurnFooter({ session, anchor, last, onOpenFile }: {
       .then(value => { if (!controller.signal.aborted) setSummary(value); })
       .catch(() => { if (!controller.signal.aborted) setSummary(null); });
     return () => controller.abort();
-  }, [session, anchor, last]);
-  if (!summary?.segments?.length) return null;
+  }, [session, anchor, last, rendererReady]);
+  if (!rendererReady || !summary?.segments?.length) return null;
   const files = summary.files ?? [];
   const line = <>{summary.segments.map(({ text, tone }, index) => <span key={index}>
     {index > 0 && ", "}{text.split(/(\d+)/).map((part, i) => i % 2

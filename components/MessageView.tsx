@@ -3,7 +3,9 @@
 import { memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
-import { OptionalCallView, PendingCallView, useCcStepThinking } from "./OptionalCallView";
+import { OptionalCallView, useCcStepThinking } from "./OptionalCallView";
+import { CcToolHeader, type CcToolExpansion } from "./CcToolHeader";
+import { useInlineCalls } from "@/hooks/useCcstyleMode";
 import { ImagePreview } from "./ImagePreview";
 import { ThinkingIcon } from "./ThinkingIcon";
 import { copyText } from "@/lib/clipboard";
@@ -1038,6 +1040,7 @@ function AssistantMessageView({
 }
 
 function BlockView({ block, searchTarget, toolResults, isStreaming, toolsPending, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSession, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; toolsPending?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSession?: (sessionId: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
+  const inlineCalls = useInlineCalls();
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
@@ -1053,10 +1056,13 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, toolsPending
     // missing result means it was interrupted — render that honestly instead
     // of the success styling.
     const pending = !result && (isStreaming || toolsPending);
-    const native = <ToolCallBlock block={tc} result={result} duration={duration} onOpenSession={onOpenSession} pending={pending} aborted={!result && !pending} />;
-    if (isStreaming && !result) return <PendingCallView name={tc.toolName} preview={getToolPreview(tc)}>{native}</PendingCallView>;
-    if (!sessionId || result?.content.some(item => item.type === "image") || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads") return native;
-    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={sessionId} call={tc.toolCallId} hasResult={Boolean(result)}>{native}</OptionalCallView>;
+    const card = { block: tc, result, duration, onOpenSession, pending, aborted: !result && !pending };
+    if (!inlineCalls) return <ToolCallBlock {...card} />;
+    const localOnly = (isStreaming && !result) || card.aborted || result?.content.some(item => item.type === "image")
+      || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads" || isApplyPatchToolName(tc.toolName);
+    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={localOnly ? undefined : sessionId} call={tc.toolCallId}
+      hasResult={Boolean(result)} live={Boolean(isStreaming || toolsPending)}
+      fallback={expansion => <ToolCallBlock {...card} ccstyle={expansion} />} />;
   }
   return null;
 }
@@ -1189,9 +1195,10 @@ function isSubagentToolDetails(value: unknown): value is SubagentToolDetails {
   return details.kind === "pi-web-subagent" && typeof details.sessionId === "string";
 }
 
-function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpanded, onOpenSession }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; pending?: boolean; aborted?: boolean; defaultExpanded?: boolean; onOpenSession?: (sessionId: string) => void }) {
+function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpanded, onOpenSession, ccstyle }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; pending?: boolean; aborted?: boolean; defaultExpanded?: boolean; onOpenSession?: (sessionId: string) => void; ccstyle?: CcToolExpansion }) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(() => defaultExpanded ?? isToolCallExpanded(block.toolCallId));
+  const [nativeExpanded, setExpanded] = useState(() => defaultExpanded ?? isToolCallExpanded(block.toolCallId));
+  const expanded = ccstyle?.expanded ?? nativeExpanded;
   const toggleExpanded = () => {
     const next = !expanded;
     setToolCallExpanded(block.toolCallId, next);
@@ -1244,7 +1251,8 @@ function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpan
 
   return (
     <div
-      style={{
+      className={ccstyle ? "cc-tool-fallback" : undefined}
+      style={ccstyle ? undefined : {
         borderRadius: "var(--radius-md)",
         overflow: "hidden",
         fontSize: "var(--fs-caption)",
@@ -1262,7 +1270,11 @@ function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpan
     >
       {/* ── Tool call header ── */}
       <div style={{ display: "flex", alignItems: "stretch", minWidth: 0 }}>
-        <button
+        {ccstyle ? <CcToolHeader name={mcpLabel ? `${mcpLabel.server}/${mcpLabel.tool}` : block.toolName}
+          preview={patchLabel ?? (codemode ? codemodeScriptPreview(codemode.code) : getToolPreview(block))}
+          status={aborted ? "interrupted" : pending ? "pending" : isError ? "error" : "done"}
+          statusLabel={aborted ? t("chat.toolCancelled") : isStreamingInput ? t("chat.generatingToolInput") : pending ? t("chat.toolRunning") : undefined}
+          duration={duration} expansion={ccstyle} /> : <button
           onClick={toggleExpanded}
           style={{
             display: "flex",
@@ -1316,14 +1328,15 @@ function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpan
           <svg width="12" height="12" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(180deg)" : "none", transition: "transform var(--dur-base) var(--ease-native)" }}>
             <polyline points="2 3.5 5 6.5 8 3.5" />
           </svg>
-        </button>
+        </button>}
         {subagent && onOpenSession && (
           <button
             type="button"
             onClick={() => onOpenSession(subagent.sessionId)}
             title={t("subagent.open")}
             aria-label={t("subagent.open")}
-            style={{ width: 32, display: "grid", placeItems: "center", border: "none", borderLeft: "var(--hairline) solid var(--border)", background: "none", color: "var(--text-muted)", cursor: "pointer", flexShrink: 0 }}
+            className={ccstyle ? "cc-tool-action" : undefined}
+            style={ccstyle ? undefined : { width: 32, display: "grid", placeItems: "center", border: "none", borderLeft: "var(--hairline) solid var(--border)", background: "none", color: "var(--text-muted)", cursor: "pointer", flexShrink: 0 }}
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></svg>
           </button>
@@ -1367,11 +1380,9 @@ function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpan
         <CodemodeCallList calls={codemode.calls} omitted={codemode.omitted} isError={isError} />
       )}
 
-      {/* ── Result images — always visible, independent of the collapsed details ── */}
-      {resultImages.length > 0 && <ResultImages images={resultImages} isError={isError} />}
+      {(!ccstyle || expanded) && resultImages.length > 0 && <ResultImages images={resultImages} isError={isError} />}
 
-      {/* ── A file the chat saved to Downloads — always visible ── */}
-      {savedFile && <SavedFileCard file={savedFile} />}
+      {(!ccstyle || expanded) && savedFile && <SavedFileCard file={savedFile} />}
 
       {/* ── Expanded: applied-patch split diff ── */}
       {expanded && patchFiles && (
@@ -2314,6 +2325,7 @@ export function getToolPreview(block: ToolCallContent): string {
 }
 
 function BashExecutionView({ message, sessionId }: { message: BashExecutionMessage; sessionId?: string }) {
+  const inlineCalls = useInlineCalls();
   const [fullOutput, setFullOutput] = useState<string | null>(null);
   const [loadingFull, setLoadingFull] = useState(false);
   const [fullError, setFullError] = useState<string | null>(null);
@@ -2371,7 +2383,9 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
       };
   return (
     <div style={{ margin: "6px 0" }}>
-      <ToolCallBlock block={block} result={result} defaultExpanded={isRunning} />
+      {inlineCalls ? <OptionalCallView call={block.toolCallId} defaultExpanded={isRunning}
+        fallback={expansion => <ToolCallBlock block={block} result={result} pending={isRunning} aborted={message.cancelled} ccstyle={expansion} />} />
+        : <ToolCallBlock block={block} result={result} defaultExpanded={isRunning} />}
       {message.truncated && fullOutputUrl && (
         <div style={{ padding: "4px 10px", fontSize: "var(--fs-micro)", marginTop: -1 }}>
           {showFullButton && (

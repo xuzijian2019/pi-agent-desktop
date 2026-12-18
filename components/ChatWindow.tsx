@@ -15,7 +15,7 @@ import { ConversationFind } from "./ConversationFind";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
 import { CcTurnFooter, renderCcSteps } from "./CcTranscript";
-import { useInlineCalls } from "./OptionalCallView";
+import { isInlineCalls, refreshCcstyleMode, useCcstyleMode } from "@/hooks/useCcstyleMode";
 import { CcWorkingLine } from "./CcWorkingLine";
 import { MessageView } from "./MessageView";
 import { ToolStepGroup } from "./ToolStepGroup";
@@ -305,7 +305,8 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const chatOnly = workspaceKind === "chat" || session?.workspaceKind === "chat";
-  const inlineCalls = useInlineCalls();
+  const ccstyleMode = useCcstyleMode();
+  const inlineCalls = isInlineCalls(ccstyleMode);
   const messageRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
 
@@ -366,8 +367,11 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
     modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onSessionStatsPanelOpen,
     onOpenSettings,
     deferInitialScroll: Boolean(pendingScrollRestore),
+    transcriptReady: ccstyleMode !== "checking",
+    onReload: refreshCcstyleMode,
     onScrollPositionChange,
   });
+  const transcriptLoading = loading || ccstyleMode === "checking";
   const sessionBusy = agentRunning || bashRunning;
   // An extension's dialog or panel waits on the person. In pi's TUI it holds the
   // keys meanwhile, so Esc is its own (cancel, or a long-lived component's own use) and never
@@ -730,7 +734,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   useLayoutEffect(() => {
     const position = pendingScrollRestore;
     const content = messageContentRef.current;
-    if (!position || !content || searchTarget) return;
+    if (!position || !content || searchTarget || transcriptLoading) return;
     const element = Array.from(content.children).find((candidate) => (
       candidate instanceof HTMLElement && candidate.dataset.entryId === position.anchorEntryId
     ));
@@ -743,7 +747,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
       scrollToBottom("instant");
       setPendingScrollRestore(null);
     }
-  }, [entryIds, messageContentRef, pendingScrollRestore, restoreAnchorReady, scrollToBottom, scrollToMessage, searchTarget, visibleCount]);
+  }, [entryIds, messageContentRef, pendingScrollRestore, restoreAnchorReady, scrollToBottom, scrollToMessage, searchTarget, transcriptLoading, visibleCount]);
 
   useEffect(() => {
     if (!searchTarget || loading) return;
@@ -774,7 +778,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   }, [searchTarget, loading, activeLeafId, sessionBusy, loadContext, onSearchTargetHandled, scrollContainerRef]);
 
   useLayoutEffect(() => {
-    if (!pendingSearchScroll || pendingSearchScroll !== searchTarget) return;
+    if (!pendingSearchScroll || pendingSearchScroll !== searchTarget || transcriptLoading) return;
     const selector = `[data-entry-id="${CSS.escape(pendingSearchScroll.entryId)}"]`;
     const element = scrollContainerRef.current?.querySelector<HTMLElement>(searchMessage?.role === "user" ? selector : `${selector} [data-search-target]`);
     if (element) {
@@ -786,7 +790,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
     }
     setPendingSearchScroll(null);
     onSearchTargetHandled?.(pendingSearchScroll);
-  }, [pendingSearchScroll, searchTarget, searchMessage, scrollContainerRef, scrollToMessage, onSearchTargetHandled]);
+  }, [pendingSearchScroll, searchTarget, searchMessage, scrollContainerRef, scrollToMessage, onSearchTargetHandled, transcriptLoading]);
 
   // IntersectionObserver on the sentinel div at the top of the message list.
   // When it becomes visible, load the next page of older messages.
@@ -816,7 +820,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
     );
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [historyCursor, hasEarlierMessages, session, activeLeafId, loadContext, sessionIdRef, scrollContainerRef]);
+  }, [historyCursor, hasEarlierMessages, session, activeLeafId, loadContext, sessionIdRef, scrollContainerRef, transcriptLoading]);
 
   // Keep the rendered window at least as large as what's loaded, so prepended
   // (older) pages stay visible instead of being sliced off the top.
@@ -827,12 +831,12 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   // After visibleCount increases (more messages prepended), restore the
   // scroll position so the viewport doesn't jump.
   useEffect(() => {
-    if (prevScrollDistanceRef.current == null) return;
+    if (prevScrollDistanceRef.current == null || transcriptLoading) return;
     const container = scrollContainerRef.current;
     if (!container) return;
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
-  }, [visibleCount, scrollContainerRef]);
+  }, [visibleCount, scrollContainerRef, transcriptLoading]);
   // Push session stats up to AppShell for the stats panel and ring hover summary.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
@@ -1423,12 +1427,12 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
           className="chat-scroll-container scrollbar-subtle min-w-0 flex-1 overflow-x-hidden overflow-y-scroll pt-4"
           style={{
             paddingLeft: scrollbarGutter > 0 ? scrollbarGutter : undefined,
-            visibility: pendingScrollRestore && !loading ? "hidden" : undefined,
+            visibility: pendingScrollRestore && !transcriptLoading ? "hidden" : undefined,
           }}
         >
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}` }}>
             <div ref={messageContentRef} onPointerUp={captureQuotedSelection} style={{ width: "100%", minWidth: 0, maxWidth: "var(--chat-content-max-width, 820px)", margin: "0 auto" }}>
-            {loading ? (
+            {transcriptLoading ? (
               <div className="chat-loading-hint">{t("chat.loadingSession")}</div>
             ) : (() => {
               let lastUserIdx = -1;
@@ -1705,25 +1709,25 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                 </>
               );
             })()}
-            {streamState.isStreaming && hasStreamingContent && streamState.streamingMessage && (
-              <MessageView message={streamState.streamingMessage as AgentMessage} toolResults={toolResultsMap} isStreaming modelNames={modelNames} cwd={messageCwd} onOpenFile={openFile} onOpenSession={onOpenSession} />
+            {ccstyleMode !== "checking" && streamState.isStreaming && hasStreamingContent && streamState.streamingMessage && (
+              <MessageView message={streamState.streamingMessage as AgentMessage} toolResults={toolResultsMap} isStreaming modelNames={modelNames} cwd={messageCwd} onOpenFile={openFile} onOpenSession={onOpenSession} sessionId={inlineCalls ? session?.id ?? sessionIdRef.current ?? undefined : undefined} />
             )}
 
             {inlineCalls && agentRunning && <CcWorkingLine label={phaseLabel(agentPhase, t, isCompacting)} messages={messages}
               streaming={streamState.streamingMessage} anchorIndex={turnAnchors.lastIndexOf(true)} />}
-            {!inlineCalls && agentRunning && !hasStreamingContent && (agentPhase || isCompacting) && (
+            {ccstyleMode === "native" && agentRunning && !hasStreamingContent && (agentPhase || isCompacting) && (
               <div className="break-words py-2 text-[13px] text-text-muted">
                 <span className="animate-[pulse_1.5s_infinite]">{phaseLabel(agentPhase, t, isCompacting)}</span>
               </div>
             )}
 
-            {bashRunning && !pendingBash && (
+            {ccstyleMode !== "checking" && bashRunning && !pendingBash && (
               <div className="py-2 text-[13px] text-text-muted">
                  <span className="animate-[pulse_1.5s_infinite]">{t("chat.runningCommand")}</span>
               </div>
             )}
 
-            {pendingBash && (
+            {ccstyleMode !== "checking" && pendingBash && (
               <MessageView
                 message={{
                   role: "bashExecution",

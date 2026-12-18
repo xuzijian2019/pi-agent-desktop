@@ -739,7 +739,7 @@ test("restores an in-page session viewport without the default tail jump", () =>
   assert.match(chatWindowSource, /context\.oldestEntryId === position\.oldestEntryId/);
   assert.match(chatWindowSource, /if \(!context\) \{\s*scrollToBottom\("instant"\);\s*setPendingScrollRestore\(null\);/);
   assert.match(chatWindowSource, /scrollToMessage\(element, position\.anchorOffset\)/);
-  assert.match(chatWindowSource, /visibility: pendingScrollRestore && !loading \? "hidden" : undefined/);
+  assert.match(chatWindowSource, /visibility: pendingScrollRestore && !transcriptLoading \? "hidden" : undefined/);
 });
 
 test("keeps a newly sent user message at the top while its response starts", () => {
@@ -752,7 +752,7 @@ test("keeps a newly sent user message at the top while its response starts", () 
     source.indexOf("const handleScrollPositionChange"),
   );
   const scrollEffectSource = source.slice(
-    source.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
+    source.indexOf("useLayoutEffect(() => {\n    if (transcriptReady && messages.length > 0)"),
     source.indexOf("// Load model list"),
   );
 
@@ -819,7 +819,7 @@ test("sizes the floating-composer spacer without a React render", () => {
 
 test("keeps a detached viewport in place when streaming completes", () => {
   const scrollEffectSource = source.slice(
-    source.indexOf("useLayoutEffect(() => {\n    if (messages.length > 0)"),
+    source.indexOf("useLayoutEffect(() => {\n    if (transcriptReady && messages.length > 0)"),
     source.indexOf("// Load model list"),
   );
 

@@ -11,6 +11,7 @@ import type {
   ProjectTrustStatus,
 } from "@/lib/api-types";
 import { useI18n } from "@/hooks/useI18n";
+import { refreshCcstyleMode } from "@/hooks/useCcstyleMode";
 import { shortenPath } from "@/lib/display-path";
 import {
   getLastSettingsSelection,
@@ -582,6 +583,7 @@ export function PluginsConfig({
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<PluginsResponse | null>(null);
+  useEffect(() => { if (data) refreshCcstyleMode(); }, [data]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(() => getLastSettingsSelection("plugins", cwd));
