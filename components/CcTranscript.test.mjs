@@ -36,12 +36,16 @@ test("a group times only executing calls and keeps short durations in ms", () =>
 
 test("the working line counts the running turn's output and its elapsed time", async () => {
   const { turnProgress, formatElapsed } = await jiti.import("./CcWorkingLine.tsx");
+  const { getTurnAnchors } = await jiti.import("../lib/message-display.ts");
   const messages = [
-    { role: "assistant", content: [], usage: { output: 999 } },
     { role: "user", content: "go", timestamp: 1000 },
+    { role: "assistant", content: [], usage: { output: 999 }, stopReason: "stop" },
+    { role: "custom", content: "follow up", customType: "extension", display: false, timestamp: 5000 },
     { role: "assistant", content: [], usage: { output: 200 } },
   ];
-  assert.deepEqual(turnProgress(messages, { role: "assistant", content: [{ type: "text", text: "x".repeat(40) }] }), { startedAt: 1000, tokens: 210 });
+  const anchorIndex = getTurnAnchors(messages, { openTail: true }).lastIndexOf(true);
+  assert.deepEqual(turnProgress(messages, { role: "assistant", content: [{ type: "text", text: "x".repeat(40) }] }, anchorIndex),
+    { startedAt: 5000, tokens: 210 });
   assert.equal(formatElapsed(5400), "5s");
   assert.equal(formatElapsed(63000), "1m 3s");
 });
