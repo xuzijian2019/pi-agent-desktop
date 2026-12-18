@@ -52,8 +52,20 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     const query = new URL(req.url).searchParams;
     if (query.get("enabled") === "1") {
       let rendererReady = true;
-      try { loadRenderer(manifest); } catch { rendererReady = false; }
-      return Response.json({ enabled: true, rendererReady }, { headers: noStore });
+      let styleConfig: { mode?: string; enableAgentSummary?: boolean; enableWorkingMessage?: boolean } | undefined;
+      try {
+        styleConfig = loadRenderer(manifest).config?.();
+      } catch {
+        rendererReady = false;
+      }
+      if (styleConfig?.mode === "off") return new Response(null, { status: 204, headers: noStore });
+      return Response.json({
+        enabled: true,
+        rendererReady,
+        styleMode: styleConfig?.mode === "compact" ? "compact" : "on",
+        enableAgentSummary: styleConfig?.enableAgentSummary !== false,
+        enableWorkingMessage: styleConfig?.enableWorkingMessage !== false,
+      }, { headers: noStore });
     }
     const renderer = loadRenderer(manifest);
     const { id: session } = await params;

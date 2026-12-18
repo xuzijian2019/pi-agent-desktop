@@ -1,14 +1,41 @@
 // Loaded by the optional Desktop adapter from the globally installed local package.
 const { createJiti } = require("jiti");
-const { createReadStream } = require("node:fs");
+const { createReadStream, readFileSync, statSync } = require("node:fs");
 const { stat } = require("node:fs/promises");
 const { createInterface } = require("node:readline");
 const loadModule = createJiti(__filename);
 const { collectCalls, draw, turnFiles } = loadModule("./renderer.ts");
 const { liveCall } = loadModule("./live.ts");
 const { shikiHighlightCache } = loadModule("pi-cc-extensions/extensions/renderer/tool/diff/shiki-highlight.ts");
+const { CONFIG_PATH, config: ccConfig, normalizeConfig, setConfig } = loadModule("pi-cc-extensions/extensions/config/config.ts");
 
 const { summaryEntry, turnSummary } = require("./turn-summary.cjs");
+
+let configKey;
+function syncConfig() {
+  let key = "missing";
+  try {
+    const info = statSync(CONFIG_PATH);
+    key = `${info.ino}:${info.size}:${info.mtimeMs}`;
+  } catch {}
+  if (key === configKey) return ccConfig;
+  configKey = key;
+  let parsed = {};
+  if (key !== "missing") {
+    try { parsed = JSON.parse(readFileSync(CONFIG_PATH, "utf8")); } catch {}
+  }
+  setConfig(normalizeConfig(parsed));
+  return ccConfig;
+}
+
+exports.config = function () {
+  const current = syncConfig();
+  return {
+    mode: current.mode,
+    enableAgentSummary: current.enableAgentSummary,
+    enableWorkingMessage: current.enableWorkingMessage,
+  };
+};
 
 let cached;
 async function load(file) {
@@ -41,6 +68,7 @@ async function load(file) {
 }
 
 exports.render = async function ({ file, callId, width, expanded, theme }) {
+  syncConfig();
   const { calls, cwd } = await load(file);
   const call = calls.get(callId);
   if (!call?.result || call.result.content?.some(item => item.type === "image")) return null;
@@ -57,6 +85,7 @@ async function settled(paint) {
 }
 
 exports.renderLive = function ({ session, callId, width, expanded, theme }) {
+  syncConfig();
   const call = liveCall(session, callId);
   if (!call || call.result.content?.some(item => item.type === "image")) return null;
   return draw(call, theme, call.cwd, width, expanded, call.startedAt);

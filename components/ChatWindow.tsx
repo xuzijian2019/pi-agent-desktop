@@ -14,10 +14,10 @@ import { buildComposerHistory } from "@/lib/composer-history";
 import { ConversationFind } from "./ConversationFind";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
-import { CcCompactTurn, NO_RUNNING_TOOLS, type CompactItem } from "./CcCompactTurn";
+import { CcCompactTurn, CcDefaultTurn, NO_RUNNING_TOOLS, type CompactItem } from "./CcCompactTurn";
 import { CcTurnFooter } from "./CcTurnFooter";
 import { ccstylePatchFiles } from "@/lib/ccstyle-patch-files";
-import { isInlineCalls, refreshCcstyleMode, useCcstyleMode } from "@/hooks/useCcstyleMode";
+import { isInlineCalls, refreshCcstyleMode, useCcstyleConfig, useCcstyleMode } from "@/hooks/useCcstyleMode";
 import { CcWorkingLine, turnProgress } from "./CcWorkingLine";
 import { MessageView } from "./MessageView";
 import { ToolStepGroup } from "./ToolStepGroup";
@@ -308,6 +308,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   const isMobile = useIsMobile();
   const chatOnly = workspaceKind === "chat" || session?.workspaceKind === "chat";
   const ccstyleMode = useCcstyleMode();
+  const ccstyleConfig = useCcstyleConfig();
   const inlineCalls = isInlineCalls(ccstyleMode);
   const messageRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -1062,7 +1063,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   const streamingMessage = streamState.isStreaming && hasStreamingContent ? streamState.streamingMessage : null;
   const ccRunningTools = useMemo(() => agentPhase?.kind === "running_tools"
     ? new Map(agentPhase.tools.map(tool => [tool.id, tool.startedAt])) : NO_RUNNING_TOOLS, [agentPhase]);
-  const ccWorkingLine = inlineCalls && agentRunning && <CcWorkingLine label={phaseLabel(agentPhase, t, isCompacting)} messages={messages}
+  const ccWorkingLine = inlineCalls && ccstyleConfig.enableWorkingMessage && agentRunning && <CcWorkingLine label={phaseLabel(agentPhase, t, isCompacting)} messages={messages}
     streaming={streamingMessage} anchorIndex={turnAnchors.lastIndexOf(true)} />;
   const renderStreaming = (compact?: Parameters<CompactItem["render"]>[0]) => streamingMessage && (
     <MessageView message={streamingMessage} toolResults={toolResultsMap} isStreaming modelNames={modelNames} cwd={messageCwd}
@@ -1611,28 +1612,36 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                   const final = messages[finalAssistantIdx];
                   const calls = messages.slice(groupStartIdx, endIdx).flatMap(message => message.role === "assistant"
                     ? message.content.filter(block => block.type === "toolCall") : []);
+                  const showFooter = !isLiveTail && ccstyleConfig.enableAgentSummary && calls.length > 0;
                   const items: CompactItem[] = messages.slice(groupStartIdx, endIdx).map((message, offset) => {
                     const itemIdx = groupStartIdx + offset;
                     const answer = !isLiveTail && itemIdx === finalAssistantIdx && final?.role === "assistant" && hasAssistantAnswer(final);
                     return { idx: itemIdx, key: messageKeys[itemIdx], message, render: compact => renderMessage(itemIdx, {
                       compact, keyPrefix: compact?.detail ? "cc-detail" : undefined, attachRef: !compact?.avoidRef,
                       hideModel: !answer || compact?.detail, keepModel: answer,
-                      showTimestamp: Boolean(answer && !compact?.detail && !calls.length),
+                      showTimestamp: Boolean(answer && !compact?.detail && !showFooter),
                       recoverTruncation: !compact?.detail && !isLiveTail && endIdx === messages.length && itemIdx === finalAssistantIdx && !answer,
                     }) };
                   });
                   if (isLiveTail && streamingMessage) items.push({ idx: endIdx, key: "stream", message: streamingMessage, streaming: true, render: renderStreaming });
                   const sid = session?.id ?? sessionIdRef.current;
                   const anchor = entryIds[userIdx], last = entryIds[endIdx - 1];
-                  const patchFiles = !isLiveTail ? ccstylePatchFiles(calls, toolResultsMap, messageCwd) : [];
-                  rendered.push(<CcCompactTurn key={`cc-turn-${messageKeys[groupStartIdx] ?? groupStartIdx}`} items={items}
-                    results={toolResultsMap} partial={activeToolResults} running={isLiveTail ? ccRunningTools : NO_RUNNING_TOOLS} live={isLiveTail} searchBlock={searchBlock}
-                    tokens={isLiveTail ? turnProgress(messages, streamingMessage, userIdx).tokens : 0}
-                    emptyLiveStatus={isLiveTail && ccWorkingLine} revealIndex={pendingSearchScroll ? entryIds.indexOf(pendingSearchScroll.entryId) : -1}
-                    register={(i, el) => {
-                      const ref = visibleRefIndexByMessage.get(i);
-                      if (ref !== undefined) messageRefs.current[ref] = el;
-                    }} footer={!isLiveTail && calls.length > 0 && <CcTurnFooter session={sid ?? undefined} anchor={anchor} last={last} patchFiles={patchFiles} onOpenFile={openFile} />} />);
+                  const patchFiles = showFooter ? ccstylePatchFiles(calls, toolResultsMap, messageCwd) : [];
+                  const footer = showFooter ? <CcTurnFooter session={sid ?? undefined} anchor={anchor} last={last} patchFiles={patchFiles} onOpenFile={openFile} /> : null;
+                  const revealIndex = pendingSearchScroll ? entryIds.indexOf(pendingSearchScroll.entryId) : -1;
+                  const register = (i: number, el: HTMLDivElement | null) => {
+                    const ref = visibleRefIndexByMessage.get(i);
+                    if (ref !== undefined) messageRefs.current[ref] = el;
+                  };
+                  const key = `cc-turn-${messageKeys[groupStartIdx] ?? groupStartIdx}`;
+                  rendered.push(ccstyleConfig.styleMode === "compact"
+                    ? <CcCompactTurn key={key} items={items} results={toolResultsMap} partial={activeToolResults}
+                        running={isLiveTail ? ccRunningTools : NO_RUNNING_TOOLS} live={isLiveTail} searchBlock={searchBlock}
+                        tokens={isLiveTail ? turnProgress(messages, streamingMessage, userIdx).tokens : 0}
+                        emptyLiveStatus={isLiveTail && ccWorkingLine} revealIndex={revealIndex} register={register} footer={footer} />
+                    : <CcDefaultTurn key={key} items={items} results={toolResultsMap} partial={activeToolResults}
+                        running={isLiveTail ? ccRunningTools : NO_RUNNING_TOOLS} live={isLiveTail} searchBlock={searchBlock}
+                        liveStatus={ccWorkingLine} revealIndex={revealIndex} register={register} footer={footer} />);
                   idx = endIdx;
                   continue;
                 }
