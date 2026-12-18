@@ -177,3 +177,13 @@ test("turn files count recorded writes exactly and drop counts nobody knows", as
     { path: join(dir, "lost.txt"), created: undefined },
   ]);
 });
+
+test("desktop config() tracks pi-cc-extensions.json changes live", () => {
+  const { config } = require("./desktop.cjs");
+  const configFile = join(agentDir, "pi-cc-extensions.json");
+  writeFileSync(configFile, JSON.stringify({ mode: "on", enableAgentSummary: false, enableWorkingMessage: true }));
+  assert.deepEqual(config(), { mode: "on", enableAgentSummary: false, enableWorkingMessage: true });
+  writeFileSync(configFile, JSON.stringify({ mode: "compact", enableAgentSummary: true, enableWorkingMessage: false }));
+  assert.deepEqual(config(), { mode: "compact", enableAgentSummary: true, enableWorkingMessage: false });
+  writeFileSync(configFile, JSON.stringify({ writeDiffCollapsedLines: 10 }));
+});

@@ -5,7 +5,7 @@ import { createJiti } from "jiti";
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, jsx: { runtime: "automatic" } });
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
 const { createElement } = await jiti.import("react");
-const { CcCompactTurn, planCompactTurn } = await jiti.import("./CcCompactTurn.tsx");
+const { CcCompactTurn, CcDefaultTurn, planCompactTurn, planDefaultTurn } = await jiti.import("./CcCompactTurn.tsx");
 const { mergeTurnFiles } = await jiti.import("./CcTurnFooter.tsx");
 
 const tool = (name, id, path = id) => ({ type: "toolCall", toolName: name, toolCallId: id, input: { path, command: id } });
@@ -13,6 +13,9 @@ const item = (idx, content, stopReason = "toolUse") => ({ idx, message: { role: 
   slice?.blocks.map(block => block.toolCallId ?? block.text ?? block.thinking).join(" ") });
 const render = props => renderToStaticMarkup(createElement(CcCompactTurn, {
   results: new Map(), partial: new Map(), running: new Map(), live: false, tokens: 0, revealIndex: -1, register() {}, ...props,
+}));
+const renderDefault = props => renderToStaticMarkup(createElement(CcDefaultTurn, {
+  results: new Map(), partial: new Map(), running: new Map(), live: false, revealIndex: -1, register() {}, ...props,
 }));
 
 test("one compact turn counts even non-adjacent tools; mixed messages keep prose, failures and standalone tools outside", () => {
@@ -72,4 +75,50 @@ test("the working line counts the running turn's output and its elapsed time", a
     { startedAt: 5000, tokens: 210 });
   assert.equal(formatElapsed(5400), "5s");
   assert.equal(formatElapsed(63000), "1m 3s");
+});
+
+test("default mode groups consecutive groupable calls inline and keeps edit/write in chronological order", () => {
+  const results = new Map([
+    ["b1", { isError: false }],
+    ["r1", { isError: true }],
+    ["r2", { isError: false }],
+    ["e1", { isError: false }],
+    ["b2", { isError: false }],
+  ]);
+  const items = [
+    item(0, [tool("bash", "b1"), tool("read", "r1"), { type: "text", text: "" }]),
+    item(1, [tool("read", "r2"), { type: "text", text: "   " }]),
+    item(2, [tool("edit", "e1"), { type: "text", text: "" }]),
+    item(3, [tool("bash", "b2"), { type: "text", text: "" }]),
+    item(4, [{ type: "text", text: "All done." }], "stop"),
+  ];
+  const nodes = planDefaultTurn(items, { showStepThinking: false });
+  assert.deepEqual(nodes.map(n => n.kind), ["group", "slice", "slice", "slice"]);
+  assert.equal(nodes[0].entries.length, 3);
+  const html = renderDefault({ items, results });
+  assert.match(html, /Multiple Tools.*2 done · 1 failed.*Bash×1, Read×2.*click to show more/);
+  // Collapsed to header line: individual grouped tool IDs are hidden until expanded.
+  assert.doesNotMatch(html, /cc-compact-detail/);
+  assert.match(html, /e1/);
+  assert.match(html, /b2/);
+  assert.match(html, /All done\./);
+  // Search hit inside a collapsed group reveals it.
+  const revealed = renderDefault({ items, results, revealIndex: 1, searchBlock: items[1].message.content[0] });
+  assert.match(revealed, /cc-compact-detail.*r2/);
+});
+
+test("compact mode drops empty text blocks and places the summary before the final answer", () => {
+  const items = [
+    item(0, [{ type: "thinking", thinking: "plan" }, tool("bash", "b1"), { type: "text", text: "" }]),
+    item(1, [tool("edit", "e1"), { type: "text", text: "  " }]),
+    item(2, [{ type: "text", text: "Final answer." }], "stop"),
+  ];
+  const { rows } = planCompactTurn(items, new Map(), new Map());
+  assert.equal(rows[0].show, false);
+  assert.equal(rows[1].show, true);
+  const html = render({ items, footer: createElement("div", { className: "test-footer" }, "FOOTER") });
+  const summaryIdx = html.indexOf("cc-compact-summary");
+  const answerIdx = html.indexOf("Final answer.");
+  const footerIdx = html.indexOf("test-footer");
+  assert.ok(summaryIdx > -1 && answerIdx > summaryIdx && footerIdx > answerIdx);
 });
