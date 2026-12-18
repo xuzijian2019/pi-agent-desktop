@@ -22,27 +22,25 @@ export function formatElapsed(ms: number) {
 }
 
 /** Output tokens of the running turn: finished replies' usage plus a length estimate of the one streaming. */
-export function turnProgress(messages: readonly AgentMessage[], streaming: AssistantMessage | null) {
-  let start = messages.length;
-  while (start > 0 && messages[start - 1].role !== "user") start--;
-  const user = messages[start - 1];
+export function turnProgress(messages: readonly AgentMessage[], streaming: AssistantMessage | null, anchorIndex: number) {
+  const anchor = messages[anchorIndex];
   let tokens = 0;
-  for (const message of messages.slice(start)) if (message.role === "assistant") tokens += message.usage?.output ?? 0;
+  for (const message of messages.slice(anchorIndex + 1)) if (message.role === "assistant") tokens += message.usage?.output ?? 0;
   for (const block of streaming?.content ?? []) {
     const text = block.type === "text" ? block.text : block.type === "thinking" ? block.thinking
       : block.type === "toolCall" ? block.rawInput ?? JSON.stringify(block.input ?? {}) : "";
     tokens += Math.round(text.length / 4);
   }
-  return { startedAt: typeof user?.timestamp === "number" ? user.timestamp : undefined, tokens };
+  return { startedAt: typeof anchor?.timestamp === "number" ? anchor.timestamp : undefined, tokens };
 }
 
 /** The CLI's "⠋ Working... (↓ 278 tokens · 5s)" line, shown for the whole run; between replies it names the phase. */
-export function CcWorkingLine({ label, messages, streaming }: {
-  label: string | null; messages: readonly AgentMessage[]; streaming: AssistantMessage | null;
+export function CcWorkingLine({ label, messages, streaming, anchorIndex }: {
+  label: string | null; messages: readonly AgentMessage[]; streaming: AssistantMessage | null; anchorIndex: number;
 }) {
   const now = useNow(100);
   const [mountedAt] = useState(() => Date.now());
-  const { startedAt, tokens } = turnProgress(messages, streaming);
+  const { startedAt, tokens } = turnProgress(messages, streaming, anchorIndex);
   const stats = [tokens > 0 && `↓ ${tokens.toLocaleString()} tokens`, formatElapsed(now - (startedAt ?? mountedAt))].filter(Boolean).join(" · ");
   return <div className="cc-working" role="status">
     <span aria-hidden="true">{FRAMES[Math.floor(now / 100) % FRAMES.length]}</span> {streaming?.content.length ? "Working..." : label ?? "Working..."} <span className="cc-working-stats">({stats})</span>
