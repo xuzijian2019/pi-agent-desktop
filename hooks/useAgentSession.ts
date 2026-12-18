@@ -177,7 +177,7 @@ type NoticeAction =
 export type AgentPhase =
   | { kind: "waiting_model" }
   | { kind: "running_command" }
-  | { kind: "running_tools"; tools: { id: string; name: string; progress?: string }[] }
+  | { kind: "running_tools"; tools: { id: string; name: string; startedAt: number; progress?: string }[] }
   | null;
 
 export interface CompactResultInfo {
@@ -1834,6 +1834,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           const pending = new Set(event.pendingExtensionUiIds as string[]);
           setExtensionDialogs((queue) => retainExtensionUiRequests(queue, pending));
           setExtensionCustomUis((queue) => retainExtensionUiRequests(queue, pending));
+          setActiveToolResults(previous => previous.size ? new Map() : previous);
+          setAgentPhase(previous => previous?.kind === "running_tools" ? null : previous);
         }
         {
           // A run, or a prompt being admitted, is shown as running; a compaction outside a run
@@ -1848,7 +1850,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             if (activity.promptPending) rpcPromptPendingRef.current = true;
             agentRunningRef.current = true;
             setAgentRunning(true);
-            setAgentPhase({ kind: "waiting_model" });
+            setAgentPhase(previous => previous?.kind === "running_tools" ? previous : { kind: "waiting_model" });
           }
           if (activity.known) setIsCompacting(activity.compacting);
         }
@@ -2032,9 +2034,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (runStatsRef.current) runStatsRef.current.toolCalls += 1;
         const id = event.toolCallId as string;
         const name = event.toolName as string;
+        const startedAt = typeof event.toolStartedAt === "number" ? event.toolStartedAt : Date.now();
         setAgentPhase((prev) => {
           const tools = prev?.kind === "running_tools" ? [...prev.tools] : [];
-          if (!tools.some((t) => t.id === id)) tools.push({ id, name });
+          if (!tools.some((t) => t.id === id)) tools.push({ id, name, startedAt });
           return { kind: "running_tools", tools };
         });
         break;
@@ -2063,12 +2066,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const progress = name === CODEMODE_TOOL_NAME
           ? getCodemodeProgress(event.partialResult)
           : getToolExecutionProgress(event.partialResult);
+        const startedAt = typeof event.toolStartedAt === "number" ? event.toolStartedAt : Date.now();
         setAgentPhase((prev) => {
           const tools = prev?.kind === "running_tools" ? [...prev.tools] : [];
           const existing = tools.find((tool) => tool.id === id);
           const updated = {
             id,
             name: name || existing?.name || "tool",
+            startedAt: existing?.startedAt ?? startedAt,
             progress: progress ?? existing?.progress,
           };
           return {

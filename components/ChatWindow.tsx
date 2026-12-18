@@ -14,9 +14,11 @@ import { buildComposerHistory } from "@/lib/composer-history";
 import { ConversationFind } from "./ConversationFind";
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { buildQuotedSelection } from "@/lib/quoted-selection";
-import { CcTurnFooter, renderCcSteps } from "./CcTranscript";
+import { CcCompactTurn, NO_RUNNING_TOOLS, type CompactItem } from "./CcCompactTurn";
+import { CcTurnFooter } from "./CcTurnFooter";
+import { ccstylePatchFiles } from "@/lib/ccstyle-patch-files";
 import { isInlineCalls, refreshCcstyleMode, useCcstyleMode } from "@/hooks/useCcstyleMode";
-import { CcWorkingLine } from "./CcWorkingLine";
+import { CcWorkingLine, turnProgress } from "./CcWorkingLine";
 import { MessageView } from "./MessageView";
 import { ToolStepGroup } from "./ToolStepGroup";
 import { useProcessThinking } from "@/hooks/useProcessThinking";
@@ -1057,6 +1059,16 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
   }, [isEmptyNew, scrollContainerRef]);
 
   const hasStreamingContent = Boolean(streamState.streamingMessage?.content.length);
+  const streamingMessage = streamState.isStreaming && hasStreamingContent ? streamState.streamingMessage : null;
+  const ccRunningTools = useMemo(() => agentPhase?.kind === "running_tools"
+    ? new Map(agentPhase.tools.map(tool => [tool.id, tool.startedAt])) : NO_RUNNING_TOOLS, [agentPhase]);
+  const ccWorkingLine = inlineCalls && agentRunning && <CcWorkingLine label={phaseLabel(agentPhase, t, isCompacting)} messages={messages}
+    streaming={streamingMessage} anchorIndex={turnAnchors.lastIndexOf(true)} />;
+  const renderStreaming = (compact?: Parameters<CompactItem["render"]>[0]) => streamingMessage && (
+    <MessageView message={streamingMessage} toolResults={toolResultsMap} isStreaming modelNames={modelNames} cwd={messageCwd}
+      onOpenFile={openFile} onOpenSession={onOpenSession} hideModel={inlineCalls} compact={inlineCalls ? compact ?? {} : undefined}
+      sessionId={inlineCalls ? session?.id ?? sessionIdRef.current ?? undefined : undefined} />
+  );
   const messageCwd = chatOnly ? chatFolderCwd : session?.cwd ?? newSessionCwd ?? undefined;
   // Keys that do not change when a sent or streamed message gets its entry id
   // on the post-run reload; keying by the id remounted the sent bubble.
@@ -1468,7 +1480,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                 if (idx === lastUserIdx) { (lastUserMsgRef as { current: HTMLDivElement | null }).current = el; }
               };
 
-              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; keepModel?: boolean; hideModel?: boolean } = {}): ReactNode => {
+              const renderMessage = (idx: number, options: { attachRef?: boolean; keyPrefix?: string; messageOverride?: AgentMessage; showTimestamp?: boolean; writtenFiles?: WrittenFile[]; recoverTruncation?: boolean; keepModel?: boolean; hideModel?: boolean; compact?: Parameters<CompactItem["render"]>[0] } = {}): ReactNode => {
                 const msg = options.messageOverride ?? messages[idx];
                 // C1: a side chat's hidden boundary message is drawn as the line where it starts.
                 if (msg.role === "custom" && msg.customType === SIDE_BOUNDARY_MESSAGE_TYPE) return <SideChatDivider key="side-chat-divider" />;
@@ -1512,6 +1524,7 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                     onOpenFile={openFile}
                     onOpenSession={onOpenSession}
                     entryId={entryIds[idx]}
+                    compact={options.compact}
                     searchBlock={entryIds[idx] === pendingSearchScroll?.entryId ? searchBlock : undefined}
                     onFork={bashRunning || isNew ? undefined : handleFork}
                     forking={forkingEntryId === entryIds[idx]}
@@ -1593,30 +1606,31 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
 
                 const isLiveTail = (sessionBusy || streamState.isStreaming) && endIdx === messages.length && userIdx === lastAnchorIdx;
                 if (inlineCalls) {
-                  const items = turnItems(groupStartIdx, endIdx);
                   const final = messages[finalAssistantIdx];
-                  const hasCalls = items.some(({ message }) => message.role === "assistant" && message.content.some(block => block.type === "toolCall"));
-                  // Like the CLI, steps carry no model name or time; the turn footer says when it finished.
-                  for (const item of items) {
-                    if (item.message.role === "assistant") item.node = () => renderMessage(item.idx, { showTimestamp: false, hideModel: true });
-                  }
-                  if (!isLiveTail && final?.role === "assistant") {
-                    // With tools the footer carries the finish time and the changed files.
-                    items[finalAssistantIdx - groupStartIdx].node = () => renderMessage(finalAssistantIdx, {
-                      keepModel: true, recoverTruncation: endIdx === messages.length && !hasAssistantAnswer(final),
-                      ...(hasCalls ? { showTimestamp: false } : {}),
-                    });
-                  }
-                  rendered.push(...renderCcSteps(items, toolResultsMap, activeToolResults, isLiveTail,
-                    pendingSearchScroll ? entryIds.indexOf(pendingSearchScroll.entryId) : -1, i => messageKeys[i] ?? i, (i, el) => {
-                      const ref = visibleRefIndexByMessage.get(i);
-                      if (ref !== undefined) messageRefs.current[ref] = el;
-                    }));
+                  const calls = messages.slice(groupStartIdx, endIdx).flatMap(message => message.role === "assistant"
+                    ? message.content.filter(block => block.type === "toolCall") : []);
+                  const items: CompactItem[] = messages.slice(groupStartIdx, endIdx).map((message, offset) => {
+                    const itemIdx = groupStartIdx + offset;
+                    const answer = !isLiveTail && itemIdx === finalAssistantIdx && final?.role === "assistant" && hasAssistantAnswer(final);
+                    return { idx: itemIdx, key: messageKeys[itemIdx], message, render: compact => renderMessage(itemIdx, {
+                      compact, keyPrefix: compact?.detail ? "cc-detail" : undefined, attachRef: !compact?.avoidRef,
+                      hideModel: !answer || compact?.detail, keepModel: answer,
+                      showTimestamp: Boolean(answer && !compact?.detail && !calls.length),
+                      recoverTruncation: !compact?.detail && !isLiveTail && endIdx === messages.length && itemIdx === finalAssistantIdx && !answer,
+                    }) };
+                  });
+                  if (isLiveTail && streamingMessage) items.push({ idx: endIdx, key: "stream", message: streamingMessage, streaming: true, render: renderStreaming });
                   const sid = session?.id ?? sessionIdRef.current;
                   const anchor = entryIds[userIdx], last = entryIds[endIdx - 1];
-                  if (!isLiveTail && sid && anchor && last && hasCalls) {
-                    rendered.push(<CcTurnFooter key={`cc-end-${sid}-${last}`} session={sid} anchor={anchor} last={last} onOpenFile={openFile} />);
-                  }
+                  const patchFiles = !isLiveTail ? ccstylePatchFiles(calls, toolResultsMap, messageCwd) : [];
+                  rendered.push(<CcCompactTurn key={`cc-turn-${messageKeys[groupStartIdx] ?? groupStartIdx}`} items={items}
+                    results={toolResultsMap} partial={activeToolResults} running={isLiveTail ? ccRunningTools : NO_RUNNING_TOOLS} live={isLiveTail} searchBlock={searchBlock}
+                    tokens={isLiveTail ? turnProgress(messages, streamingMessage, userIdx).tokens : 0}
+                    emptyLiveStatus={isLiveTail && ccWorkingLine} revealIndex={pendingSearchScroll ? entryIds.indexOf(pendingSearchScroll.entryId) : -1}
+                    register={(i, el) => {
+                      const ref = visibleRefIndexByMessage.get(i);
+                      if (ref !== undefined) messageRefs.current[ref] = el;
+                    }} footer={!isLiveTail && calls.length > 0 && <CcTurnFooter session={sid ?? undefined} anchor={anchor} last={last} patchFiles={patchFiles} onOpenFile={openFile} />} />);
                   idx = endIdx;
                   continue;
                 }
@@ -1709,12 +1723,8 @@ export function ChatWindow({ session, workspaceKind, searchTarget, onSearchTarge
                 </>
               );
             })()}
-            {ccstyleMode !== "checking" && streamState.isStreaming && hasStreamingContent && streamState.streamingMessage && (
-              <MessageView message={streamState.streamingMessage as AgentMessage} toolResults={toolResultsMap} isStreaming modelNames={modelNames} cwd={messageCwd} onOpenFile={openFile} onOpenSession={onOpenSession} sessionId={inlineCalls ? session?.id ?? sessionIdRef.current ?? undefined : undefined} />
-            )}
-
-            {inlineCalls && agentRunning && <CcWorkingLine label={phaseLabel(agentPhase, t, isCompacting)} messages={messages}
-              streaming={streamState.streamingMessage} anchorIndex={turnAnchors.lastIndexOf(true)} />}
+            {ccstyleMode !== "checking" && (!inlineCalls || messages.length === 0) && renderStreaming()}
+            {inlineCalls && messages.length === 0 && ccWorkingLine}
             {ccstyleMode === "native" && agentRunning && !hasStreamingContent && (agentPhase || isCompacting) && (
               <div className="break-words py-2 text-[13px] text-text-muted">
                 <span className="animate-[pulse_1.5s_infinite]">{phaseLabel(agentPhase, t, isCompacting)}</span>

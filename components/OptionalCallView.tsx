@@ -9,6 +9,7 @@ import { AnsiText } from "./AnsiText";
 import type { CcToolExpansion } from "./CcToolHeader";
 
 export const ExpandedCallGroup = createContext(false);
+export const CcToolActivity = createContext<ReadonlyMap<string, number> | null>(null);
 
 export function label(name: string) {
   return name.charAt(0).toUpperCase() + name.slice(1);
