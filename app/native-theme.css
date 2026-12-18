@@ -12005,9 +12005,7 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
 .cc-aborted { margin-bottom: 10px; }
 .cc-turn-summary { border-left: 2px solid var(--text-dim); padding-left: 8px; font-style: italic; }
 .cc-thought { font-family: var(--font-sans, inherit); font-style: italic; color: var(--text-dim); white-space: pre-wrap; margin: 0 0 6px; }
-.cc-pending, .cc-working { font: 13px/1.55 var(--font-mono); color: var(--text-muted); margin: 6px 0; }
-.cc-pending strong { color: var(--text); }
-.cc-working { margin: 8px 0 4px; }
+.cc-working { font: 13px/1.55 var(--font-mono); color: var(--text-muted); margin: 8px 0 4px; }
 .cc-working-stats { color: var(--text-dim); }
 .cc-spin { display: inline-block; animation: cc-pulse 1s ease-in-out infinite; }
 @keyframes cc-pulse { 50% { opacity: .35; } }
@@ -12016,3 +12014,27 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
 .cc-turn-files button { font: inherit; color: var(--text-muted); background: transparent; border: 0; padding: 1px 0; text-align: left; cursor: pointer; }
 .cc-turn-files button:hover strong { text-decoration: underline; }
 .cc-turn-files strong { color: var(--text); font-weight: 600; }
+.cc-tool-fallback { min-width: 0; font-size: var(--fs-caption); }
+.cc-tool-header, .cc-tool-rendered, .cc-tool-action {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: 13px/1.55 var(--font-mono);
+}
+.cc-tool-header {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: .5ch;
+  padding: 2px 0;
+  white-space: nowrap;
+}
+.cc-tool-rendered { display: block; max-width: 100%; overflow: auto; white-space: pre; }
+.cc-tool-action { display: inline-grid; place-items: center; margin-left: 8px; color: var(--text-muted); }
+.cc-tool-hint, .cc-tool-marker-interrupted { color: var(--text-dim); }
+.cc-tool-marker-done { color: var(--success); }
+.cc-tool-marker-error { color: var(--danger); }
+.cc-tool-marker-pending { color: var(--text-muted); animation: cc-pulse 1s ease-in-out infinite; }
