@@ -79,8 +79,13 @@ class PlainTextTheme extends Theme {
 
 export const PLAIN_TEXT_THEME: Theme = new PlainTextTheme();
 
+type GenerateSystemThemeColors = (input: object) => SystemThemeColors;
+type Rgb = { r: number; g: number; b: number };
+
 declare global {
   var __piWebExtensionUiTheme: Theme | undefined;
+  var __piWebSystemThemeColors: GenerateSystemThemeColors | undefined;
+  var __piWebSurfaceThemes: Map<string, Theme> | undefined;
 }
 
 /** The Theme extension UI is rendered with: the palette theme once loaded, plain text until then. */
@@ -88,18 +93,47 @@ export function extensionUiTheme(): Theme {
   return globalThis.__piWebExtensionUiTheme ?? PLAIN_TEXT_THEME;
 }
 
+function parseHex(value: string | null | undefined): Rgb | undefined {
+  const match = value?.match(/^#?([0-9a-f]{6})$/i);
+  if (!match) return undefined;
+  const n = Number.parseInt(match[1], 16);
+  return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 };
+}
+
+/**
+ * pi's `system` theme generated for one page surface, as a terminal reporting that background
+ * and foreground gets it. Renderers that paint their own backgrounds (ccstyle diffs) need real
+ * colors; without a valid surface this is the palette theme.
+ */
+export function extensionUiThemeForSurface(background?: string | null, foreground?: string | null): Theme {
+  const bg = parseHex(background);
+  const generate = globalThis.__piWebSystemThemeColors;
+  if (!bg || !generate) return extensionUiTheme();
+  const fg = parseHex(foreground);
+  const key = `${background}/${fg ? foreground : ""}`.toLowerCase();
+  const themes = globalThis.__piWebSurfaceThemes ??= new Map();
+  let theme = themes.get(key);
+  if (!theme) {
+    theme = createPaletteTheme(generate({ background: bg, foreground: fg }));
+    if (themes.size > 16) themes.clear();
+    themes.set(key, theme);
+  }
+  return theme;
+}
+
 async function loadPaletteTheme(): Promise<void> {
   try {
     const path = join(getPackageDir(), SYSTEM_THEME_MODULE);
     // Loaded from the SDK's own file at runtime, never bundled.
     const loaded = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ pathToFileURL(path).href) as {
-      generateSystemThemeColors?: (input: object) => SystemThemeColors;
+      generateSystemThemeColors?: GenerateSystemThemeColors;
     };
     if (typeof loaded.generateSystemThemeColors !== "function") throw new Error(`${path} has no generateSystemThemeColors`);
+    globalThis.__piWebSystemThemeColors = loaded.generateSystemThemeColors;
     globalThis.__piWebExtensionUiTheme = createPaletteTheme(loaded.generateSystemThemeColors({}));
   } catch (error) {
     console.warn(`[pi-web] Extension UI stays plain text: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
 
-if (!globalThis.__piWebExtensionUiTheme) void loadPaletteTheme();
+if (!globalThis.__piWebExtensionUiTheme || !globalThis.__piWebSystemThemeColors) void loadPaletteTheme();
