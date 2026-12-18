@@ -99,6 +99,24 @@ test("turn totals follow the selected branch, count unique paths and use the rec
   assert.equal(turnSummary(entries, new Map([["x", recorded]]), "x", "u").duration, "9s");
 });
 
+test("turn totals include nested calls persisted by Code Mode", () => {
+  const { summaryEntry, turnSummary } = require("./turn-summary.cjs");
+  const entries = new Map([
+    ["u", summaryEntry({ parentId: null, message: { role: "user", timestamp: 1000 } })],
+    ["r", summaryEntry({ parentId: "u", message: { role: "toolResult", toolName: "codemode", timestamp: 2000,
+      details: { calls: [
+        { name: "tools.read", args: '{"path":"a.ts"}', status: "ok" },
+        { name: "tools.read", args: '{"path":"a.ts"}', status: "ok" },
+        { name: "tools.read", args: '{"path":"truncated', status: "ok" },
+        { name: "tools.bash", args: '{"command":"false"}', status: "error" },
+      ] },
+    } })],
+    ["a", summaryEntry({ parentId: "r", message: { role: "assistant", content: [], stopReason: "stop", timestamp: 3000 } })],
+  ]);
+  assert.deepEqual(turnSummary(entries, new Map(), "a", "u").segments.map(segment => segment.text),
+    ["Ran 1 command", "read 1 file", "1 failed"]);
+});
+
 test("an edit diff has its final Shiki colours on the first answer", async t => {
   const dir = await mkdtemp(join(tmpdir(), "ccstyle-"));
   t.after(() => rm(dir, { recursive: true, force: true }));

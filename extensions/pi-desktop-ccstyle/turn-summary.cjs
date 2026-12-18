@@ -3,6 +3,12 @@ const { createJiti } = require("jiti");
 const loadModule = createJiti(__filename);
 const { AgentRunSummary, summarySegments } = loadModule("pi-cc-extensions/extensions/feature/agent-summary/core.ts");
 const { formatDuration, formatTimestamp } = loadModule("pi-cc-extensions/extensions/utils/format.ts");
+const { codemodeCalls } = loadModule("pi-cc-extensions/extensions/renderer/tool/codemode.ts");
+
+function nestedArgs(call) {
+  if (typeof call.args !== "string") return call.arguments;
+  try { return JSON.parse(call.args); } catch { return undefined; }
+}
 
 function summaryEntry(entry) {
   const m = entry.message;
@@ -11,9 +17,15 @@ function summaryEntry(entry) {
     for (const part of m.content) if (part.type === "toolCall") calls.push({ id: part.id, name: part.name, path: part.arguments?.path ?? part.arguments?.file_path });
   }
   let failed = Number(m?.role === "toolResult" && m.isError === true);
-  for (const call of Array.isArray(m?.nestedCalls?.calls) ? m.nestedCalls.calls : []) {
-    calls.push({ name: call.name, path: call.arguments?.path ?? call.arguments?.file_path });
-    if (call.status === "error") failed++;
+  if (m?.role === "toolResult") {
+    const nested = m.toolName === "codemode" && Array.isArray(m.details?.calls)
+      ? codemodeCalls(m) : Array.isArray(m.nestedCalls?.calls) ? m.nestedCalls.calls : [];
+    for (const call of nested) {
+      if (typeof call?.name !== "string") continue;
+      const args = nestedArgs(call);
+      calls.push({ name: call.name, path: args?.path ?? args?.file_path });
+      if (call.status === "error") failed++;
+    }
   }
   return { parentId: entry.parentId, role: m?.role, calls, failed, finished: m?.role === "assistant" &&
       (["stop", "length", "error", "aborted"].includes(m.stopReason) || (!m.stopReason && !calls.length)), aborted: m?.stopReason === "aborted",
