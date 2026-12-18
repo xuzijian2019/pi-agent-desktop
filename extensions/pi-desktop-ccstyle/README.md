@@ -1,6 +1,6 @@
 # Pi Desktop ccstyle
 
-One Pi package offers two ways to read a tool call. Both call the renderer shipped by `pi-cc-extensions@1.0.24`. The integration uses its internal renderer factory, so check collapsed and expanded output before changing that dependency.
+One Pi package offers two ways to read a tool call. Both call the renderer shipped by `pi-cc-extensions@1.0.27` and are tested against Desktop's Pi SDK 1.10.0. The integration uses the CLI's internal renderer factory, so check collapsed and expanded output before changing that dependency.
 
 ## Install
 
