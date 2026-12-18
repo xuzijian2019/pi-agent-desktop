@@ -1,10 +1,29 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
+const { mkdtempSync, writeFileSync } = require("node:fs");
 const { mkdtemp, writeFile, appendFile, rm } = require("node:fs/promises");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
+
+const agentDir = mkdtempSync(join(tmpdir(), "ccstyle-agent-"));
+test.after(() => rm(agentDir, { recursive: true, force: true }));
+process.env.PI_CODING_AGENT_DIR = agentDir;
+writeFileSync(join(agentDir, "pi-cc-extensions.json"), JSON.stringify({ writeDiffCollapsedLines: 10 }));
 const { render } = require("./desktop.cjs");
 const theme = { fg: (_key, text) => text, bg: (_key, text) => text, bold: text => text, getFgAnsi: () => "", getBgAnsi: () => "" };
+
+test("Pi loads the extension and discovers /cc-calls", async () => {
+  const { DefaultResourceLoader } = await import("@earendil-works/pi-coding-agent");
+  const loader = new DefaultResourceLoader({
+    cwd: agentDir, agentDir, additionalExtensionPaths: [join(__dirname, "index.ts")],
+    noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
+  });
+  await loader.reload();
+  const { extensions, errors } = loader.getExtensions();
+  assert.deepEqual(errors, []);
+  assert.equal(extensions.length, 1);
+  assert.ok(extensions[0].commands.has("cc-calls"));
+});
 
 test("Code Mode keeps nested calls under one header, and a later result refreshes the index", async t => {
   const dir = await mkdtemp(join(tmpdir(), "ccstyle-"));
