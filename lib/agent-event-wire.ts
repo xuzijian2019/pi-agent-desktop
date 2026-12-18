@@ -103,6 +103,7 @@ function toClientToolExecutionEvent(event: AgentEventLike): AgentEventLike | nul
       type: "tool_execution_update",
       toolCallId: event.toolCallId,
       toolName: event.toolName,
+      ...(typeof event.toolStartedAt === "number" && { toolStartedAt: event.toolStartedAt }),
       partialResult: event.toolName === "codemode"
         // The fork's details projection drops unknown fields (only patch/diff/
         // preview/result and subagent cards survive), so it must not run on a

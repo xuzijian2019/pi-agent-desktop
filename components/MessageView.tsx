@@ -1,9 +1,9 @@
 "use client";
 
-import { memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
+import { memo, useContext, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
 import ReactMarkdown from "react-markdown";
 import { MarkdownBody } from "./MarkdownBody";
-import { OptionalCallView, useCcStepThinking } from "./OptionalCallView";
+import { CcToolActivity, OptionalCallView, useCcStepThinking } from "./OptionalCallView";
 import { CcToolHeader, type CcToolExpansion } from "./CcToolHeader";
 import { useInlineCalls } from "@/hooks/useCcstyleMode";
 import { ImagePreview } from "./ImagePreview";
@@ -229,6 +229,7 @@ interface Props {
    * same model (ChatWindow decides; the final answer always keeps it).
    */
   hideModel?: boolean;
+  compact?: { blocks?: AssistantContentBlock[]; detail?: boolean; suppressAbort?: boolean };
   prevTimestamp?: number;
   sessionId?: string;
   /**
@@ -312,12 +313,12 @@ function haveSameRelevantToolResults(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolsPending, toolResults, modelNames, cwd, onOpenFile, onOpenSession, entryId, searchBlock, onFork, forking, onEditContent, editDisabled, onCancelEdit, isEditing, showTimestamp, hideModel, prevTimestamp, sessionId, writtenFiles, onCompact, isCompacting, compactError, onOpenModelSettings }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolsPending, toolResults, modelNames, cwd, onOpenFile, onOpenSession, entryId, searchBlock, onFork, forking, onEditContent, editDisabled, onCancelEdit, isEditing, showTimestamp, hideModel, compact, prevTimestamp, sessionId, writtenFiles, onCompact, isCompacting, compactError, onOpenModelSettings }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forking={forking} onEditContent={onEditContent} editDisabled={editDisabled} onCancelEdit={onCancelEdit} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolsPending={toolsPending} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} showTimestamp={showTimestamp} hideModel={hideModel} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} onOpenModelSettings={onOpenModelSettings} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolsPending={toolsPending} toolResults={toolResults} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSession={onOpenSession} showTimestamp={showTimestamp} hideModel={hideModel} compact={compact} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} onOpenModelSettings={onOpenModelSettings} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -354,6 +355,7 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.isEditing === next.isEditing
     && prev.showTimestamp === next.showTimestamp
     && prev.hideModel === next.hideModel
+    && sameCompactSlice(prev.compact, next.compact)
     && prev.prevTimestamp === next.prevTimestamp
     && prev.writtenFiles === next.writtenFiles
     && prev.sessionId === next.sessionId
@@ -362,6 +364,15 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.compactError === next.compactError
     && prev.onOpenModelSettings === next.onOpenModelSettings;
 });
+
+function sameCompactSlice(previous: Props["compact"], next: Props["compact"]) {
+  if (previous === next) return true;
+  if (!previous || !next || previous.detail !== next.detail || previous.suppressAbort !== next.suppressAbort) return false;
+  const before = previous.blocks;
+  const after = next.blocks;
+  return before === after || (before !== undefined && after !== undefined && before.length === after.length
+    && before.every((block, index) => block === after[index]));
+}
 
 function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forking, onEditContent, editDisabled, onCancelEdit, isEditing }: {
   message: UserMessage;
@@ -678,6 +689,7 @@ function AssistantMessageView({
   onOpenSession,
   showTimestamp,
   hideModel = false,
+  compact,
   prevTimestamp,
   sessionId,
   entryId,
@@ -698,6 +710,7 @@ function AssistantMessageView({
   onOpenSession?: (sessionId: string) => void;
   showTimestamp?: boolean;
   hideModel?: boolean;
+  compact?: Props["compact"];
   prevTimestamp?: number;
   sessionId?: string;
   entryId?: string;
@@ -711,20 +724,21 @@ function AssistantMessageView({
   const { t, locale } = useI18n();
   const time = showTimestamp ? formatTime(message.timestamp, locale) : null;
   const showProcessThinking = useCcStepThinking();
+  const compactBlocks = compact?.blocks;
   const blockItems = useMemo(() => {
     const items = (message.content ?? [])
       .map((block, originalIndex) => ({ block, originalIndex }))
-      .filter(({ block }) => !isEmptyThinkingBlock(block, { isStreaming }));
+      .filter(({ block }) => (!compactBlocks || compactBlocks.includes(block)) && !isEmptyThinkingBlock(block, { isStreaming }));
     // A working step's thinking rows only when asked for; a search hit inside one still shows.
     if (showsStepThinking(items.map(({ block }) => block), { isStreaming, showProcessThinking })) return items;
     return items.filter(({ block }) => block.type !== "thinking" || block === searchBlock);
-  }, [message.content, isStreaming, showProcessThinking, searchBlock]);
+  }, [message.content, compactBlocks, isStreaming, showProcessThinking, searchBlock]);
   const blocks = useMemo(() => blockItems.map(({ block }) => block), [blockItems]);
-  const providerError = getAssistantErrorMessage(message, { isStreaming });
+  const providerError = compact?.detail ? undefined : getAssistantErrorMessage(message, { isStreaming });
   const levelRefused = isThinkingLevelRefusal(providerError);
   const refusedAllowed = levelRefused ? refusalAllowedValues(providerError) : [];
-  const aborted = isAssistantAborted(message, { isStreaming });
-  const truncated = isAssistantTruncated(message, { isStreaming });
+  const aborted = !compact?.detail && !compact?.suppressAbort && isAssistantAborted(message, { isStreaming });
+  const truncated = !compact?.detail && isAssistantTruncated(message, { isStreaming });
   const unansweredTruncation = truncated && !hasAssistantAnswer(message);
   const [copied, setCopied] = useState(false);
   const streamStartRef = useRef<number | null>(null);
@@ -795,7 +809,7 @@ function AssistantMessageView({
   // A step that calls a tool is part of the work, not an answer: its text is a
   // line like "let me check the config", and a Copy row under each of a turn's
   // steps took 8% of an open 47-step turn. Answers keep it.
-  const showCopy = Boolean(textContent) && !isStreaming && !blocks.some((block) => block.type === "toolCall");
+  const showCopy = Boolean(textContent) && !isStreaming && !(compact ? message.content : blocks).some((block) => block.type === "toolCall");
 
   useEffect(() => {
     if (!isStreaming) {
@@ -858,7 +872,7 @@ function AssistantMessageView({
       style={{ marginBottom: 16 }}
     >
       {/* Model label: once per run of steps from one model; while streaming it also carries the live token rate. */}
-      {(!hideModel || isStreaming) && <div
+      {(!hideModel || (isStreaming && !compact)) && <div
         className="message-assistant-model"
         style={{
           fontSize: "var(--fs-micro)",
@@ -1041,11 +1055,13 @@ function AssistantMessageView({
 
 function BlockView({ block, searchTarget, toolResults, isStreaming, toolsPending, streamingDuration, toolCallDurations, cwd, onOpenFile, onOpenSession, sessionId, entryId, blockIndex }: { block: AssistantContentBlock; searchTarget?: boolean; toolResults?: Map<string, ToolResultMessage>; isStreaming?: boolean; toolsPending?: boolean; streamingDuration?: number; toolCallDurations?: Map<string, number>; cwd?: string; onOpenFile?: (filePath: string, target?: FileLinkTarget) => void; onOpenSession?: (sessionId: string) => void; sessionId?: string; entryId?: string; blockIndex: number }) {
   const inlineCalls = useInlineCalls();
+  const runningTools = useContext(CcToolActivity);
   if (block.type === "text") {
     return <div data-message-text data-search-target={searchTarget || undefined}><TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} /></div>;
   }
   if (block.type === "thinking") {
-    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    const thinking = <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    return searchTarget ? <div data-search-target>{thinking}</div> : thinking;
   }
   if (block.type === "toolCall") {
     const tc = block as ToolCallContent;
@@ -1055,14 +1071,16 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, toolsPending
     // (parallel tools outlive the assistant message). Once the run is over, a
     // missing result means it was interrupted — render that honestly instead
     // of the success styling.
-    const pending = !result && (isStreaming || toolsPending);
+    const executing = runningTools?.has(tc.toolCallId) ?? false;
+    const pending = executing || (!result && (isStreaming || toolsPending));
     const card = { block: tc, result, duration, onOpenSession, pending, aborted: !result && !pending };
     if (!inlineCalls) return <ToolCallBlock {...card} />;
     const localOnly = (isStreaming && !result) || card.aborted || result?.content.some(item => item.type === "image")
       || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads" || isApplyPatchToolName(tc.toolName);
-    return <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={localOnly ? undefined : sessionId} call={tc.toolCallId}
-      hasResult={Boolean(result)} live={Boolean(isStreaming || toolsPending)}
-      fallback={expansion => <ToolCallBlock {...card} ccstyle={expansion} />} />;
+    const view = <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={localOnly ? undefined : sessionId} call={tc.toolCallId}
+      hasResult={Boolean(result && !executing)} live={executing}
+      fallback={expansion => <ToolCallBlock {...card} ccstyle={expansion} waiting={Boolean(runningTools && pending && !executing)} />} />;
+    return searchTarget ? <div data-search-target>{view}</div> : view;
   }
   return null;
 }
@@ -1195,7 +1213,7 @@ function isSubagentToolDetails(value: unknown): value is SubagentToolDetails {
   return details.kind === "pi-web-subagent" && typeof details.sessionId === "string";
 }
 
-function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpanded, onOpenSession, ccstyle }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; pending?: boolean; aborted?: boolean; defaultExpanded?: boolean; onOpenSession?: (sessionId: string) => void; ccstyle?: CcToolExpansion }) {
+function ToolCallBlock({ block, result, duration, pending, waiting, aborted, defaultExpanded, onOpenSession, ccstyle }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; pending?: boolean; waiting?: boolean; aborted?: boolean; defaultExpanded?: boolean; onOpenSession?: (sessionId: string) => void; ccstyle?: CcToolExpansion }) {
   const { t } = useI18n();
   const [nativeExpanded, setExpanded] = useState(() => defaultExpanded ?? isToolCallExpanded(block.toolCallId));
   const expanded = ccstyle?.expanded ?? nativeExpanded;
@@ -1273,7 +1291,7 @@ function ToolCallBlock({ block, result, duration, pending, aborted, defaultExpan
         {ccstyle ? <CcToolHeader name={mcpLabel ? `${mcpLabel.server}/${mcpLabel.tool}` : block.toolName}
           preview={patchLabel ?? (codemode ? codemodeScriptPreview(codemode.code) : getToolPreview(block))}
           status={aborted ? "interrupted" : pending ? "pending" : isError ? "error" : "done"}
-          statusLabel={aborted ? t("chat.toolCancelled") : isStreamingInput ? t("chat.generatingToolInput") : pending ? t("chat.toolRunning") : undefined}
+          statusLabel={aborted ? t("chat.toolCancelled") : isStreamingInput ? t("chat.generatingToolInput") : pending && !waiting ? t("chat.toolRunning") : undefined}
           duration={duration} expansion={ccstyle} /> : <button
           onClick={toggleExpanded}
           style={{

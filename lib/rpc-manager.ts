@@ -903,7 +903,7 @@ export class AgentSessionWrapper {
         invalidateSessionListCache();
         notifyRunningChange();
       }
-      this.trackActiveToolEvent(event);
+      event = this.trackActiveToolEvent(event);
       if (IDLE_RESET_EVENT_TYPES.has(event.type)) this.resetIdleTimer();
       if (event.type === "compaction_end") {
         // Prompts parked while compaction ran go out now, FIFO, whatever its outcome (as the TUI).
@@ -971,10 +971,12 @@ export class AgentSessionWrapper {
    * top-level tool, and the parent's own update already reports them. A nested
    * end can still arrive after its parent's, and is ignored like the rest.
    */
-  private trackActiveToolEvent(event: AgentEvent): void {
+  private trackActiveToolEvent(event: AgentEvent): AgentEvent {
     const toolCallId = event.toolCallId;
-    if (typeof toolCallId !== "string" || isNestedToolExecutionEvent(event)) return;
+    if (typeof toolCallId !== "string" || isNestedToolExecutionEvent(event)) return event;
     if (event.type === "tool_execution_start" || event.type === "tool_execution_update") {
+      const toolStartedAt = this.activeToolEvents.get(toolCallId)?.toolStartedAt ?? Date.now();
+      event = { ...event, toolStartedAt };
       this.activeToolEvents.set(toolCallId, event);
     } else if (event.type === "tool_execution_end") {
       this.activeToolEvents.delete(toolCallId);
@@ -983,6 +985,7 @@ export class AgentSessionWrapper {
         if (id.startsWith(nestedPrefix)) this.activeToolEvents.delete(id);
       }
     }
+    return event;
   }
 
   private notifyAgentRunCompleteIfIdle(): void {

@@ -4,34 +4,58 @@ import { createJiti } from "jiti";
 
 const jiti = createJiti(import.meta.url, { tsconfigPaths: true, jsx: { runtime: "automatic" } });
 const { renderToStaticMarkup } = await jiti.import("react-dom/server");
-const { renderCcSteps } = await jiti.import("./CcTranscript.tsx");
+const { createElement } = await jiti.import("react");
+const { CcCompactTurn, planCompactTurn } = await jiti.import("./CcCompactTurn.tsx");
+const { mergeTurnFiles } = await jiti.import("./CcTurnFooter.tsx");
 
-test("only adjacent tools share a tree and a single assistant entry can contain a parallel batch", () => {
-  const tool = (name, id) => ({ type: "toolCall", toolName: name, toolCallId: id, input: { path: id } });
-  const items = [
-    [tool("read", "a"), tool("bash", "b")], [{ type: "text", text: "Checking more." }],
-    [tool("edit", "c")], [tool("read", "d")], [tool("read", "e")], [tool("write", "f")],
-  ].map((content, idx) => ({ idx, message: { role: "assistant", content }, node: () => `step ${idx}` }));
-  const results = new Map([["a", { isError: true }], ["b", { durationMs: 2910 }]]);
-  const html = renderToStaticMarkup(renderCcSteps(items, results, new Map(), true, -1, i => i, () => {}));
-  assert.equal(html.match(/Multiple Tools:/g).length, 2);
-  assert.match(html, /Bash<\/strong>.*?>b<\/span>.*?2\.9s/);
-  assert.match(html, /Read×1, Bash×1/);
-  assert.match(html, /Read×2/);
-  for (const idx of [1, 2, 5]) assert.ok(html.includes(`step ${idx}`));
-  assert.ok(!html.includes("step 0"));
+const tool = (name, id, path = id) => ({ type: "toolCall", toolName: name, toolCallId: id, input: { path, command: id } });
+const item = (idx, content, stopReason = "toolUse") => ({ idx, message: { role: "assistant", content, stopReason }, render: slice =>
+  slice?.blocks.map(block => block.toolCallId ?? block.text ?? block.thinking).join(" ") });
+const render = props => renderToStaticMarkup(createElement(CcCompactTurn, {
+  results: new Map(), partial: new Map(), running: new Map(), live: false, tokens: 0, revealIndex: -1, register() {}, ...props,
+}));
+
+test("one compact turn counts even non-adjacent tools; mixed messages keep prose, failures and standalone tools outside", () => {
+  const results = new Map([["failed-call", { isError: true }]]);
+  const reads = Array.from({ length: 20 }, (_, i) => tool("read", `unique-${i}`, `path-${i % 2}`));
+  const items = [item(0, reads.slice(0, 10)), item(1, [
+    { type: "text", text: "Checking more." }, tool("ask_user_question", "ask-row"), tool("apply_patch", "patch-row"),
+    tool("write", "write-row"), tool("edit", "edit-row"), tool("bash", "failed-call"), ...reads.slice(10),
+  ])];
+  const html = render({ items, results });
+  assert.equal(html.match(/cc-compact-summary/g).length, 1);
+  assert.match(html, /read×2/);
+  assert.doesNotMatch(html, /unique-\d+/);
+  assert.match(html, /Checking more\. ask-row patch-row write-row edit-row failed-call/);
 });
 
-test("a group times only executing calls and keeps short durations in ms", () => {
-  const tool = (name, id) => ({ type: "toolCall", toolName: name, toolCallId: id, input: { command: id } });
-  const items = [{ idx: 0, node: () => "", message: { role: "assistant", content: [
-    { type: "thinking", thinking: "Plan the reads.", deferred: true }, tool("bash", "a"), tool("bash", "b"), tool("bash", "c")] } }];
-  const active = new Map([["b", { content: [] }]]);
-  const results = new Map([["a", { durationMs: 31 }], ["b", active.get("b")]]);
-  const html = renderToStaticMarkup(renderCcSteps(items, results, active, true, -1, i => i, () => {}));
-  assert.match(html, />a<\/span>.*?31ms/);
-  assert.match(html, />b<\/span><span> · 0ms/);
-  assert.doesNotMatch(html, />c<\/span><span> ·/);
+test("only an actual start keeps the latest preview timing, even with no tool output", () => {
+  const items = [item(0, [tool("bash", "silent-command"), tool("bash", "queued-command")])];
+  const html = render({ items, live: true, running: new Map([["silent-command", Date.now() - 5000]]) });
+  assert.match(html, /silent-command.*5s/);
+  assert.doesNotMatch(html, /queued-command/);
+  const ended = render({ items, live: true });
+  assert.match(ended, /queued-command/);
+  assert.doesNotMatch(ended, /cc-spin/);
+});
+
+test("a hit inside compact details opens the turn without repeating an abort", () => {
+  const thinking = { type: "thinking", thinking: "hidden search hit", deferred: true };
+  const items = [item(0, [thinking, tool("bash", "command")], "aborted"), item(1, [], "aborted")];
+  assert.doesNotMatch(render({ items }), /hidden search hit/);
+  assert.match(render({ items, revealIndex: 0, searchBlock: thinking }), /hidden search hit/);
+  const { rows } = planCompactTurn(items, new Map(), new Map());
+  assert.equal(rows[0].show, true);
+  assert.equal(rows[1].suppressAbort, true);
+});
+
+test("patch changes merge with exact renderer counts and preserve unknown counts", () => {
+  assert.deepEqual(mergeTurnFiles([{ path: "/a", added: 3, removed: 1 }, { path: "/b", created: true }], [
+    { filePath: "/a", added: 1, removed: 2 }, { filePath: "/b", added: 2, removed: 1 }, { filePath: "/c" },
+  ]), [
+    { path: "/a", added: 4, removed: 3, created: undefined }, { path: "/b", added: undefined, removed: undefined, created: true },
+    { path: "/c", added: undefined, removed: undefined, created: undefined },
+  ]);
 });
 
 test("the working line counts the running turn's output and its elapsed time", async () => {

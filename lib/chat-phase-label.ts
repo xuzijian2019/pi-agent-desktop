@@ -5,8 +5,8 @@ import type { AgentPhase } from "@/hooks/useAgentSession";
  * implies. A tool call the stream already reported running outranks it: the
  * state only says the run is active, and a read landing after `connected` and
  * the replay of the running calls would otherwise say "waiting for model" for
- * the rest of a tool that sends nothing more. `connected` itself starts from no
- * tools, since the replay that follows it lists every call still running.
+ * the rest of a tool that sends nothing more. A fresh `connected` starts from no
+ * tools; a resumed connection keeps its state and replays the missed changes.
  */
 export function runStatePhase(prev: AgentPhase, isStreaming: boolean): AgentPhase {
   if (prev?.kind === "running_tools" && prev.tools.length > 0) return prev;
