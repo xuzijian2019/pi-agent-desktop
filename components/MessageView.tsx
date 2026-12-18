@@ -1074,13 +1074,13 @@ function BlockView({ block, searchTarget, toolResults, isStreaming, toolsPending
     const executing = runningTools?.has(tc.toolCallId) ?? false;
     const pending = executing || (!result && (isStreaming || toolsPending));
     const card = { block: tc, result, duration, onOpenSession, pending, aborted: !result && !pending };
-    const nativeFileEdit = isEditToolName(tc.toolName) || isWriteToolName(tc.toolName) || isApplyPatchToolName(tc.toolName);
-    if (!inlineCalls || nativeFileEdit) {
+    if (!inlineCalls) {
       const view = <ToolCallBlock {...card} />;
       return searchTarget ? <div data-search-target>{view}</div> : view;
     }
+    // ccstyle has no apply_patch renderer, so its call keeps the Desktop patch body under a ccstyle header.
     const localOnly = (isStreaming && !result) || card.aborted || result?.content.some(item => item.type === "image")
-      || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads";
+      || isSubagentToolDetails(result?.details) || tc.toolName === "save_to_downloads" || isApplyPatchToolName(tc.toolName);
     const view = <OptionalCallView key={`${sessionId}/${tc.toolCallId}`} session={localOnly ? undefined : sessionId} call={tc.toolCallId}
       hasResult={Boolean(result && !executing)} live={executing}
       fallback={expansion => <ToolCallBlock {...card} ccstyle={expansion} waiting={Boolean(runningTools && pending && !executing)} />} />;

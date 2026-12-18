@@ -12075,7 +12075,7 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
 .cc-batch-toggle { display: block; max-width: 100%; font: inherit; color: inherit; background: transparent; border: 0; padding: 2px 0; text-align: left; cursor: pointer; }
 .cc-compact-summary { display: flex; min-width: 0; white-space: nowrap; }
 .cc-compact-summary > :first-child { overflow: hidden; text-overflow: ellipsis; }
-.cc-compact-summary > :last-child { flex-shrink: 0; }
+.cc-compact-summary > :last-child { flex-shrink: 0; white-space: pre; }
 .cc-compact-detail { border-left: 2px solid var(--border); padding-left: 10px; }
 .cc-batch strong { color: var(--text); }
 .cc-batch-line { display: flex; align-items: baseline; gap: .5ch; white-space: nowrap; }
@@ -12110,7 +12110,19 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
   padding: 2px 0;
   white-space: nowrap;
 }
-.cc-tool-rendered { display: block; max-width: 100%; overflow: auto; white-space: pre; }
+/* Terminal rows sit closer than prose so diff gutters and tree rules read as continuous lines. */
+.cc-tool-rendered { --cc-row: 1.38em; display: block; max-width: 100%; overflow: auto; white-space: pre; line-height: var(--cc-row); padding: 1px 0; }
+/* Background runs and gutter cells fill the whole row, so consecutive diff rows join into one block. */
+.cc-terminal span[style*="background"], .cc-cell { display: inline-block; height: var(--cc-row); vertical-align: top; }
+.cc-cell { width: 1ch; -webkit-text-fill-color: transparent; background-repeat: no-repeat; }
+.cc-cell-half { background-image: linear-gradient(currentColor, currentColor); background-size: 50% 100%; }
+.cc-cell-half-right { background-image: linear-gradient(currentColor, currentColor); background-size: 50% 100%; background-position: right; }
+.cc-cell-full { background-image: linear-gradient(currentColor, currentColor); }
+.cc-cell-v { background-image: linear-gradient(currentColor, currentColor); background-size: 1px 100%; background-position: center; }
+.cc-cell-v-heavy { background-image: linear-gradient(currentColor, currentColor); background-size: 2px 100%; background-position: center; }
+.cc-cell-tee, .cc-cell-corner { background-image: linear-gradient(currentColor, currentColor), linear-gradient(currentColor, currentColor); background-position: center top, right center; }
+.cc-cell-tee { background-size: 1px 100%, 50% 1px; }
+.cc-cell-corner { background-size: 1px 50%, 50% 1px; }
 .cc-tool-action { display: inline-grid; place-items: center; margin-left: 8px; color: var(--text-muted); }
 .cc-tool-hint, .cc-tool-marker-interrupted { color: var(--text-dim); }
 .cc-tool-marker-done { color: var(--success); }

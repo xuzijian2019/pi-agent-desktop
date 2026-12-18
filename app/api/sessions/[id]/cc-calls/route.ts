@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { DefaultPackageManager, getAgentDir, SettingsManager, type PackageSource } from "@earendil-works/pi-coding-agent";
-import { extensionUiTheme } from "@/lib/extension-ui-theme";
+import { extensionUiThemeForSurface } from "@/lib/extension-ui-theme";
 import { resolveSessionPath } from "@/lib/session-reader";
 
 const noStore = { "Cache-Control": "no-store" };
@@ -75,7 +75,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         { headers: noStore });
     }
     const options = { session, callId: query.get("call"), expanded: query.get("expanded") === "1",
-      width: Math.max(24, Math.min(180, Number(query.get("width")) || 80)), theme: extensionUiTheme() };
+      width: Math.max(24, Math.min(180, Number(query.get("width")) || 80)), theme: extensionUiThemeForSurface(query.get("bg"), query.get("fg")) };
     const live = renderer.renderLive?.(options);
     if (live) return Response.json(live, { headers: { ...noStore, "X-Pi-Call-Live": "1" } });
     const file = await resolveSessionPath(session);

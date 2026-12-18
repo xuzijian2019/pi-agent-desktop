@@ -2,6 +2,9 @@ import type { ToolCall, ToolResultMessage } from "@earendil-works/pi-ai";
 import type { SessionEntry, Theme } from "@earendil-works/pi-coding-agent";
 import { createCcstyleTool } from "pi-cc-extensions/extensions/renderer/tool/ccstyle-tool.ts";
 import { renderExpandedToolResult } from "pi-cc-extensions/extensions/renderer/tool/tool-io.ts";
+import { expandedBodyComponent, insetComponent } from "pi-cc-extensions/extensions/renderer/tool/result.ts";
+import { renderRichToolResult } from "pi-cc-extensions/extensions/renderer/tool/diff/index.ts";
+import { config, getToolDisplayConfig } from "pi-cc-extensions/extensions/config/config.ts";
 import { setToolVisualState } from "pi-cc-extensions/extensions/renderer/tool/tool-state.ts";
 import { MAX_COMPARABLE_WRITE_BYTES, WriteExecutionMetadataStore, type WriteExecutionMeta } from "pi-cc-extensions/extensions/renderer/tool/diff/write-execution.ts";
 import { countWriteDiffStats } from "pi-cc-extensions/extensions/renderer/tool/diff/diff-write-render.ts";
@@ -105,6 +108,12 @@ export function draw(call: Call, theme: Theme, cwd: string, width: number, expan
     if (!expanded) return [...header, theme.fg("dim", `   ↳ ${summary} · click to show more`)];
     const output = result.content.flatMap(item => item.type === "text" ? [item.text] : []).join("\n");
     return [...header, ...renderExpandedToolResult(output, theme, false, undefined, ctx.args, ctx, true).render(width)];
+  }
+  // Compact mode draws edit/write with the same rich diff as mode on (the CLI's paintCompactEditWrite).
+  if (!live && !ctx.isError && config.mode !== "off" && (block.name === "edit" || block.name === "write")) {
+    const rich = renderRichToolResult(block.name, result, { expanded, isPartial: false, isHovered: () => false },
+      theme, ctx, metadata, getToolDisplayConfig);
+    if (rich) return [...header, ...(expanded ? expandedBodyComponent(rich) : insetComponent(rich)).render(width)];
   }
   const body = renderer.renderResult(result, { expanded, isPartial: live }, theme, ctx);
   return [...header, ...(body?.render(width) ?? [])];

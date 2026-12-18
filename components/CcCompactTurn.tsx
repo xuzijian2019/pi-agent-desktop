@@ -4,7 +4,7 @@ import { Fragment, useLayoutEffect, useState, type ReactNode } from "react";
 import { getAssistantErrorMessage, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock } from "@/lib/message-display";
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "@/lib/tool-names";
 import type { AgentMessage, AssistantContentBlock, ToolCallContent, ToolResultMessage } from "@/lib/types";
-import { CcToolActivity, ExpandedCallGroup, label, useCcStepThinking } from "./OptionalCallView";
+import { CcToolActivity, label, useCcStepThinking } from "./OptionalCallView";
 import { formatElapsed, useNow } from "./CcWorkingLine";
 import { getToolPreview } from "./MessageView";
 
@@ -309,7 +309,7 @@ export function CcCompactTurn({ items, results, partial, running, live, tokens, 
       {index === summaryInsertIdx && summaryNode}
       {!visible ? item.render() : show && item.render({ blocks: visible, suppressAbort })}
       {open && details?.length ? <div className="cc-compact-detail">
-        <ExpandedCallGroup.Provider value>{item.render({ blocks: details, detail: true, avoidRef: show })}</ExpandedCallGroup.Provider>
+        {item.render({ blocks: details, detail: true, avoidRef: show })}
       </div> : null}
     </Fragment>)}
     {summaryInsertIdx === rows.length && summaryNode}

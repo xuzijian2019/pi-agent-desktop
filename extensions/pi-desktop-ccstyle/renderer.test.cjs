@@ -187,3 +187,26 @@ test("desktop config() tracks pi-cc-extensions.json changes live", () => {
   assert.deepEqual(config(), { mode: "compact", enableAgentSummary: true, enableWorkingMessage: false });
   writeFileSync(configFile, JSON.stringify({ writeDiffCollapsedLines: 10 }));
 });
+
+test("compact mode draws edit with the same rich diff as mode on", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ccstyle-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const configFile = join(agentDir, "pi-cc-extensions.json");
+  t.after(() => writeFileSync(configFile, JSON.stringify({ writeDiffCollapsedLines: 10 })));
+  const file = join(dir, "history.jsonl");
+  const entry = message => JSON.stringify({ type: "message", message }) + "\n";
+  const args = { path: join(dir, "a.py"), edits: [{ oldText: "x = 1\n", newText: "x = 2\n" }] };
+  await writeFile(file, JSON.stringify({ type: "session", cwd: dir }) + "\n"
+    + entry({ role: "assistant", content: [{ type: "toolCall", name: "edit", arguments: args, id: "e" }] })
+    + entry({ role: "toolResult", toolCallId: "e", content: [{ type: "text", text: "ok" }], details: { diff: "-1 x = 1\n+1 x = 2" } }));
+  const request = { file, callId: "e", width: 80, theme, expanded: false };
+  writeFileSync(configFile, JSON.stringify({ mode: "on" }));
+  const on = (await render(request)).join("\n");
+  writeFileSync(configFile, JSON.stringify({ mode: "compact" }));
+  const compact = (await render(request)).join("\n");
+  const plain = compact.replace(/\x1b\[[0-9;]*m/g, "");
+  assert.match(plain, /diff · \+1 · -1/);
+  assert.match(plain, /x = 2/);
+  assert.doesNotMatch(plain, /oldText/);
+  assert.equal(compact, on);
+});

@@ -84,7 +84,7 @@ try {
     assert.ok(Date.now() < deadline && server.exitCode === null, "Desktop dev server did not start");
     const response = await request(`${route}?enabled=1`).catch(() => null);
     if (response?.ok) {
-      assert.deepEqual(await response.json(), { enabled: true, rendererReady: false });
+      assert.deepEqual(await response.json(), { enabled: true, rendererReady: false, styleMode: "on", enableAgentSummary: true, enableWorkingMessage: true });
       break;
     }
     await delay(300);
@@ -194,7 +194,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.locator(".process-details").first().waitFor();
   await writeFile(settings, JSON.stringify({ packages: [{ source: pkg, extensions: ["index.mjs"] }] }));
-  assert.deepEqual(await (await request(`${route}?enabled=1`)).json(), { enabled: true, rendererReady: true });
+  assert.deepEqual(await (await request(`${route}?enabled=1`)).json(), { enabled: true, rendererReady: true, styleMode: "on", enableAgentSummary: true, enableWorkingMessage: true });
   await page.reload();
   await page.getByText("CCStyle regression fixture", { exact: true }).first().click();
   await reads.click();
