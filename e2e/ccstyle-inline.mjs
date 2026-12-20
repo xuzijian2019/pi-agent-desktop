@@ -90,6 +90,14 @@ try {
     await delay(300);
   }
   assert.equal((await request(`${route}?call=r`)).status, 503);
+  await writeFile(join(pkg, "desktop.cjs"), `
+const { existsSync } = require("node:fs");
+const { join } = require("node:path");
+exports.config = () => ({ mode: "compact" });
+exports.render = ({ callId, expanded }) => callId === "r" && existsSync(join(__dirname, "render-ready"))
+  ? [expanded ? "Rendered by ccstyle: r (expanded)" : "Rendered by ccstyle: r"]
+  : null;
+`);
 
   browser = await chromium.launch({ channel: process.env.E2E_BROWSER_CHANNEL || undefined });
   const page = await browser.newPage({ viewport: { width: 1100, height: 850 } });
@@ -132,10 +140,12 @@ try {
   assert.equal(await read.count(), 0);
   assert.equal(await page.locator(".cc-batch-line").count(), 0);
   await reads.click();
+  await read.click();
   await page.getByText("Fixture contents", { exact: true }).waitFor();
   const image = page.locator(".cc-tool-fallback img").first();
   assert.equal(await image.count(), 0);
   await summaries.nth(1).click();
+  await header.filter({ hasText: "pixel.png" }).click();
   await image.waitFor();
   await summaries.nth(2).click();
   await header.filter({ hasText: "stopped.txt" }).locator(".cc-tool-marker-interrupted").waitFor();
@@ -143,6 +153,7 @@ try {
   await header.filter({ hasText: "echo ccstyle-fixture" }).click();
   await page.getByText("ccstyle-fixture", { exact: true }).waitFor();
   await summaries.filter({ hasText: "save_to_downloads×1" }).click();
+  await header.filter({ hasText: "Save_to_downloads" }).click();
   await page.route("**/api/chat-downloads/reveal", route => route.fulfill({ json: { ok: true } }));
   const [reveal] = await Promise.all([
     page.waitForRequest(request => request.url().endsWith("/api/chat-downloads/reveal")),
@@ -164,7 +175,6 @@ try {
   assert.equal(await page.evaluate(() => window.nativeProcessSeen), false);
   failRecheck = false;
 
-  await writeFile(join(pkg, "desktop.cjs"), 'exports.render = ({ callId, expanded }) => ["Rendered by ccstyle: " + callId + (expanded ? " (expanded)" : "")];\n');
   let failure = 503;
   await page.route(/cc-calls\?call=r&/, async route => {
     if (failure === 503) await route.fulfill({ status: 503 });
@@ -172,17 +182,17 @@ try {
     else await route.continue();
   });
   const failedCall = page.waitForResponse(response => response.url().includes("cc-calls?call=r&") && response.status() === 503);
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await read.click();
   await failedCall;
-  assert.equal(await read.getAttribute("aria-expanded"), "true");
+  assert.equal(await read.getAttribute("aria-expanded"), "false");
   failure = 200;
   const invalidCall = page.waitForResponse(response => response.url().includes("cc-calls?call=r&") && response.status() === 200);
   await read.click();
   await invalidCall;
   await read.waitFor();
+  await writeFile(join(pkg, "render-ready"), "");
   failure = 0;
   const rendered = page.locator(".cc-tool-rendered").filter({ hasText: /^Rendered by ccstyle: r( \(expanded\))?$/ });
-  await read.click();
   await rendered.filter({ hasText: "(expanded)" }).waitFor();
   await rendered.click();
   await rendered.filter({ hasNotText: "(expanded)" }).waitFor();
@@ -194,7 +204,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await page.locator(".process-details").first().waitFor();
   await writeFile(settings, JSON.stringify({ packages: [{ source: pkg, extensions: ["index.mjs"] }] }));
-  assert.deepEqual(await (await request(`${route}?enabled=1`)).json(), { enabled: true, rendererReady: true, styleMode: "on", enableAgentSummary: true, enableWorkingMessage: true });
+  assert.deepEqual(await (await request(`${route}?enabled=1`)).json(), { enabled: true, rendererReady: true, styleMode: "compact", enableAgentSummary: true, enableWorkingMessage: true });
   await page.reload();
   await page.getByText("CCStyle regression fixture", { exact: true }).first().click();
   await reads.click();
@@ -219,6 +229,7 @@ export default function (pi) { pi.registerProvider(model.provider); }
   });
   const created = await liveSession.json();
   assert.ok(liveSession.ok && created.success, JSON.stringify(created));
+  assert.deepEqual(created.model, { provider: fauxProvider, modelId: fauxModel });
   await page.goto(`${base}/?session=${created.sessionId}`);
   const live = page.locator(".cc-batch-line").filter({ hasText: "setTimeout" });
   await live.locator(".cc-spin").waitFor();
