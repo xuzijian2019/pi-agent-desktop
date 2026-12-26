@@ -12121,11 +12121,87 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
 
 /* Inline ccstyle transcript */
 .cc-batch, .cc-turn-end { font: 13px/1.55 var(--font-mono); color: var(--text-muted); margin: 6px 0 12px; }
-.cc-batch-toggle { display: block; max-width: 100%; font: inherit; color: inherit; background: transparent; border: 0; padding: 2px 0; text-align: left; cursor: pointer; }
-.cc-compact-summary { display: flex; min-width: 0; white-space: nowrap; }
-.cc-compact-summary > :first-child { overflow: hidden; text-overflow: ellipsis; }
-.cc-compact-summary > :last-child { flex-shrink: 0; white-space: pre; }
-.cc-compact-detail { border-left: 2px solid var(--border); padding-left: 10px; }
+.cc-batch-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 28px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  margin: 0 -8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
+@media (hover: hover) {
+  .cc-batch-toggle:hover, .cc-turn-toggle:hover, .cc-tool-header:hover, .cc-tool-rendered-header:hover {
+    background: var(--bg-hover);
+    color: var(--text);
+  }
+}
+.cc-batch-toggle:focus-visible, .cc-turn-toggle:focus-visible, .cc-tool-header:focus-visible, .cc-tool-rendered-header:focus-visible, .cc-collapse-bar:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.cc-compact-summary { min-width: 0; white-space: nowrap; }
+.cc-summary-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-toggle-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: nowrap;
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+button:hover > .cc-toggle-pill, button[aria-expanded="true"] > .cc-toggle-pill {
+  background: var(--bg-selected);
+  border-color: var(--text-dim);
+  color: var(--text);
+}
+.cc-toggle-chevron { flex-shrink: 0; transition: transform 150ms ease; }
+button[aria-expanded="true"] .cc-toggle-chevron { transform: rotate(180deg); }
+.cc-compact-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-left: 2px solid var(--border);
+  padding-left: 10px;
+  margin-top: 6px;
+  animation: cc-expand-in 140ms ease-out;
+}
+@keyframes cc-expand-in {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.cc-collapse-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  border: var(--hairline) solid var(--border);
+  background: var(--bg-panel);
+  color: var(--text-muted);
+  font: 11px/1.45 var(--font-mono);
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.cc-collapse-bar:hover { background: var(--bg-hover); border-color: var(--text-dim); color: var(--text); }
 .cc-batch strong { color: var(--text); }
 .cc-batch-line { display: flex; align-items: baseline; gap: .5ch; white-space: nowrap; }
 .cc-call-args { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -12136,7 +12212,23 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
 .cc-working-stats { color: var(--text-dim); }
 .cc-spin { display: inline-block; animation: cc-pulse 1s ease-in-out infinite; }
 @keyframes cc-pulse { 50% { opacity: .35; } }
-.cc-turn-toggle { display: block; font: inherit; color: inherit; background: transparent; border: 0; border-left: 2px solid var(--text-dim); text-align: left; cursor: pointer; }
+.cc-turn-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 28px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid var(--text-dim);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  padding: 2px 8px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 120ms ease, color 120ms ease;
+}
 .cc-turn-files { display: flex; flex-direction: column; padding: 4px 0 0 10px; }
 .cc-turn-files button { font: inherit; color: var(--text-muted); background: transparent; border: 0; padding: 1px 0; text-align: left; cursor: pointer; }
 .cc-turn-files button:hover strong { text-decoration: underline; }
@@ -12154,13 +12246,56 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
 .cc-tool-header {
   display: flex;
   min-width: 0;
-  align-items: baseline;
+  flex: 1;
+  align-items: center;
   gap: .5ch;
-  padding: 2px 0;
+  min-height: 26px;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border-radius: var(--radius-sm);
   white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
 }
+.cc-tool-chevron-wrap { display: inline-flex; align-items: center; margin-left: auto; padding-left: 6px; }
 /* Terminal rows sit closer than prose so diff gutters and tree rules read as continuous lines. */
+.cc-tool-rendered-wrap { --cc-row: 1.38em; max-width: 100%; }
 .cc-tool-rendered { --cc-row: 1.38em; display: block; max-width: 100%; overflow: auto; white-space: pre; line-height: var(--cc-row); padding: 1px 0; }
+.cc-tool-rendered-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  margin: 0 -6px;
+  border-radius: var(--radius-sm);
+  transition: background 120ms ease;
+}
+.cc-tool-rendered-header .cc-terminal { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-tool-rendered-header .cc-toggle-chevron { color: var(--text-dim); }
+.cc-tool-rendered-header:hover .cc-toggle-chevron { color: var(--text); }
+.cc-tool-rendered-body {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  white-space: pre;
+  font: 13px/var(--cc-row) var(--font-mono);
+  color: var(--text);
+  user-select: text;
+  cursor: text;
+}
+.cc-rendered-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.cc-rendered-actions .cc-collapse-bar { margin-top: 0; }
+.cc-tool-rendered-body.is-preview { cursor: pointer; }
+.cc-tool-rendered-body.is-preview:hover { opacity: 0.92; }
 /* Background runs and gutter cells fill the whole row, so consecutive diff rows join into one block. */
 .cc-terminal span[style*="background"], .cc-cell { display: inline-block; height: var(--cc-row); vertical-align: top; }
 .cc-cell { width: 1ch; -webkit-text-fill-color: transparent; background-repeat: no-repeat; }
@@ -12177,3 +12312,103 @@ html.dark .artifacts-thumb[data-tone="data"] { --tone: #4fc1d6; }
 .cc-tool-marker-done { color: var(--success); }
 .cc-tool-marker-error { color: var(--danger); }
 .cc-tool-marker-pending { color: var(--text-muted); animation: cc-pulse 1s ease-in-out infinite; }
+.cc-batch-toggle, .cc-turn-toggle, .cc-tool-header, .cc-tool-rendered-header, .cc-collapse-bar, .cc-turn-files button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: none) {
+  .cc-batch-toggle:active, .cc-turn-toggle:active, .cc-tool-header:active, .cc-tool-rendered-header:active, .cc-collapse-bar:active, .cc-turn-files button:active {
+    background: var(--bg-selected);
+    color: var(--text);
+  }
+}
+/* Phone portrait keeps the ccstyle terminal lines: no cards, only taller tap rows and wrapping summaries. */
+@media (max-width: 640px) {
+  .cc-batch, .cc-turn-end, .cc-working { font-size: 12px; }
+  .cc-batch-toggle, .cc-turn-toggle {
+    width: 100%;
+    min-height: 36px;
+    padding: 4px 8px;
+    white-space: normal;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+  .cc-batch-toggle { margin: 0 -8px; width: calc(100% + 16px); }
+  .cc-batch-toggle .cc-summary-text, .cc-turn-toggle .cc-summary-text {
+    flex: 1 1 140px;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cc-batch-line { flex-wrap: wrap; white-space: normal; overflow-wrap: anywhere; }
+  .cc-turn-files button {
+    min-height: 32px;
+    padding: 4px 6px;
+    border-radius: var(--radius-sm);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cc-compact-detail { padding-left: 8px; }
+  .cc-tool-header, .cc-tool-rendered-header { min-height: 34px; }
+  .cc-tool-rendered-body { font-size: 12px; }
+  .cc-tool-action { min-width: 34px; min-height: 34px; border-radius: var(--radius-sm); }
+  .cc-tool-fallback pre, .cc-tool-rendered-body, .markdown-table-wrap, .markdown-code-block pre {
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .cc-collapse-bar { min-height: 32px; padding: 4px 12px; }
+  .chat-window {
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .message-user-bubble {
+    padding: 8px 13px;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 480px) {
+  .chat-window { --chat-column-padding: 12px; }
+}
+@media (pointer: coarse) {
+  .app-topbar button, .main-file-toggle, .right-panel-toggle-button {
+    min-width: 38px;
+    min-height: 38px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .chat-composer-controls button, .chat-project-context {
+    min-height: 36px;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .thinking-block-toggle {
+    min-width: 36px !important;
+    min-height: 36px !important;
+    justify-content: center;
+    border-radius: var(--radius-sm);
+    touch-action: manipulation;
+  }
+  .thinking-block-toggle[aria-expanded="false"] { justify-content: flex-start; }
+  .thinking-block-toggle:active { background: var(--bg-hover) !important; }
+  .chat-scroll-to-bottom {
+    min-width: 44px;
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+  .message-copy-actions, .user-msg-actions { gap: 6px; }
+  .message-copy-actions button, .user-msg-actions button, .message-copy-action {
+    min-width: 36px;
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+  .markdown-code-action {
+    min-height: 32px;
+    padding: 4px 10px;
+    touch-action: manipulation;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cc-compact-detail { animation: none; }
+  .cc-toggle-chevron, .cc-batch-toggle, .cc-turn-toggle, .cc-tool-header, .cc-tool-rendered-header, .cc-toggle-pill, .cc-collapse-bar { transition: none; }
+}

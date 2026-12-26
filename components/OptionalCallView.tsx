@@ -6,8 +6,10 @@ import { APP_PREF_KEYS, getPref } from "@/lib/app-prefs";
 import { useProcessThinking } from "@/hooks/useProcessThinking";
 import { useCcstyleRendererReady, useInlineCalls } from "@/hooks/useCcstyleMode";
 import { useTheme } from "@/hooks/useTheme";
+import { stripAnsi } from "@/lib/ansi";
 import { CcTerminalText } from "./CcTerminalText";
 import type { CcToolExpansion } from "./CcToolHeader";
+import { CcChevron, hasTextSelection, keepHeaderInView, revealExpandedRegion } from "./cc-disclosure";
 
 export const CcToolActivity = createContext<ReadonlyMap<string, number> | null>(null);
 
@@ -22,18 +24,22 @@ export function useCcStepThinking() {
   return show || (inline && getPref(APP_PREF_KEYS.processThinking) !== "hide");
 }
 
-let cellWidth: number | undefined;
-/** The renderer lays out terminal cells, so the column count follows the transcript's real mono advance. */
+const cellWidths = new Map<string, number>();
+/** The renderer lays out terminal cells, so the column count follows the rendered body's real mono advance. */
 function monoCellWidth(host: HTMLElement) {
-  if (cellWidth) return cellWidth;
   const probe = document.createElement("span");
-  probe.className = "cc-tool-rendered";
-  probe.style.cssText = "position:absolute;visibility:hidden;display:inline;width:auto";
+  probe.className = "cc-tool-rendered-body";
+  probe.style.cssText = "position:absolute;visibility:hidden;display:inline-block;width:auto;max-width:none;padding:0;border:0";
   probe.textContent = "x".repeat(100);
   host.appendChild(probe);
-  const measured = probe.getBoundingClientRect().width / 100;
+  // Phone breakpoints change the body font, so the cache is keyed by the font in effect.
+  const font = getComputedStyle(probe).font;
+  let measured = cellWidths.get(font);
+  if (measured === undefined) {
+    measured = probe.getBoundingClientRect().width / 100;
+    if (measured > 0) cellWidths.set(font, measured);
+  }
   probe.remove();
-  if (measured > 0) cellWidth = measured;
   return measured > 0 ? measured : 8;
 }
 
@@ -59,14 +65,28 @@ export function OptionalCallView({ session, call, hasResult, live, defaultExpand
   fallback: (expansion: CcToolExpansion) => ReactNode;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const userOpenedRef = useRef(false);
   const rendererReady = useCcstyleRendererReady();
   const [width, setWidth] = useState(0);
   const { theme } = useTheme();
   const [surface, setSurface] = useState<{ bg: string; fg: string } | null>(null);
   const [expanded, setExpanded] = useState(() => defaultExpanded ?? isToolCallExpanded(call));
+  const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(copyTimerRef.current), []);
   const toggle = () => {
-    setToolCallExpanded(call, !expanded);
-    setExpanded(!expanded);
+    const next = !expanded;
+    userOpenedRef.current = next;
+    setToolCallExpanded(call, next);
+    setExpanded(next);
+  };
+  const collapseFromBottom = () => {
+    userOpenedRef.current = false;
+    setToolCallExpanded(call, false);
+    setExpanded(false);
+    requestAnimationFrame(() => keepHeaderInView(headerRef.current));
   };
   const url = rendererReady && session && width && surface ? `/api/sessions/${encodeURIComponent(session)}/cc-calls?${new URLSearchParams({
     call, width: String(width), expanded: expanded ? "1" : "0", ...surface })}` : null;
@@ -125,6 +145,43 @@ export function OptionalCallView({ session, call, hasResult, live, defaultExpand
     return () => { abort.abort(); clearTimeout(timer); };
   }, [url, frameKey]);
   const lines = frame && frame.key === frameKey ? frame.lines : null;
-  return <div ref={host}>{lines ? <button type="button" className="cc-tool-rendered" aria-expanded={expanded}
-    onClick={toggle}><CcTerminalText lines={lines} /></button> : fallback({ expanded, toggle })}</div>;
+  useEffect(() => {
+    if (!expanded || !userOpenedRef.current || !lines) return;
+    userOpenedRef.current = false;
+    const frameId = requestAnimationFrame(() => revealExpandedRegion(headerRef.current, bodyRef.current ?? headerRef.current));
+    return () => cancelAnimationFrame(frameId);
+  }, [expanded, lines]);
+  if (!lines) return <div ref={host}>{fallback({ expanded, toggle })}</div>;
+  const headerLine = lines[0];
+  const bodyLines = lines.slice(1);
+  const handlePreviewClick = () => {
+    if (hasTextSelection()) return;
+    toggle();
+  };
+  const copyBody = () => {
+    const plain = stripAnsi(bodyLines.join("\n"));
+    void navigator.clipboard?.writeText(plain).then(() => {
+      setCopied(true);
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
+    }).catch(() => {});
+  };
+  return <div ref={host} className="cc-tool-rendered-wrap" data-expanded={expanded ? "true" : "false"}>
+    <button ref={headerRef} type="button" className="cc-tool-rendered cc-tool-rendered-header" aria-expanded={expanded} onClick={toggle}>
+      <CcTerminalText lines={[headerLine]} />
+      <CcChevron />
+    </button>
+    {bodyLines.length > 0 && <div ref={bodyRef} className={expanded ? "cc-tool-rendered-body" : "cc-tool-rendered-body is-preview"}
+      onClick={!expanded ? handlePreviewClick : undefined}>
+      <CcTerminalText lines={bodyLines} />
+      {expanded && <div className="cc-rendered-actions">
+        <button type="button" className="cc-collapse-bar cc-copy-bar" onClick={copyBody}>
+          {copied ? "Copied" : "Copy output"}
+        </button>
+        {bodyLines.length > 14 && <button type="button" className="cc-collapse-bar" aria-expanded="true" onClick={collapseFromBottom}>
+          Show less <CcChevron />
+        </button>}
+      </div>}
+    </div>}
+  </div>;
 }

@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment, useLayoutEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { getAssistantErrorMessage, isAssistantAborted, isAssistantTruncated, isEmptyThinkingBlock } from "@/lib/message-display";
 import { isApplyPatchToolName, isEditToolName, isWriteToolName } from "@/lib/tool-names";
 import type { AgentMessage, AssistantContentBlock, ToolCallContent, ToolResultMessage } from "@/lib/types";
 import { CcToolActivity, label, useCcStepThinking } from "./OptionalCallView";
 import { formatElapsed, useNow } from "./CcWorkingLine";
 import { getToolPreview } from "./MessageView";
+import { CcChevron, keepHeaderInView, revealExpandedRegion } from "./cc-disclosure";
 
 type Results = ReadonlyMap<string, ToolResultMessage>;
 type RunningTools = ReadonlyMap<string, number>;
@@ -127,6 +128,25 @@ function CcToolGroup({ entries, results, partial, running, live, revealIndex, se
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => { if (reveal) setExpanded(true); }, [reveal]);
   const open = expanded || reveal;
+  const headerRef = useRef<HTMLButtonElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const userOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || !userOpenedRef.current) return;
+    userOpenedRef.current = false;
+    const frame = requestAnimationFrame(() => revealExpandedRegion(headerRef.current, detailRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const toggle = () => {
+    userOpenedRef.current = !open;
+    setExpanded(!open);
+  };
+  const collapseFromBottom = () => {
+    setExpanded(false);
+    requestAnimationFrame(() => keepHeaderInView(headerRef.current));
+  };
 
   let doneCount = 0;
   let failedCount = 0;
@@ -161,24 +181,27 @@ function CcToolGroup({ entries, results, partial, running, live, revealIndex, se
   return <div className="cc-batch cc-tool-group" ref={open ? undefined : el => {
     for (const { item } of entries) register(item.idx, el);
   }}>
-    <button type="button" className="cc-batch-toggle cc-compact-summary" aria-expanded={open} onClick={() => setExpanded(!open)}>
-      <span>
+    <button ref={headerRef} type="button" className="cc-batch-toggle cc-compact-summary" aria-expanded={open} onClick={toggle}>
+      <span className="cc-summary-text">
         <span aria-hidden="true" className={dotClass}>●</span>{" "}
         <strong>{title}</strong>: {statusParts.join(" · ")}{counts}
       </span>
-      <span> · {open ? "↑ Collapse" : "click to show more"}</span>
+      <span className="cc-toggle-pill">{open ? "Show less" : "Show more"} <CcChevron /></span>
     </button>
     {live && !open && latestRunning && <div className="cc-batch-line">
       <span aria-hidden="true" className={runningStarted !== undefined ? "cc-spin" : undefined}>{runningStarted !== undefined ? "⋮" : "·"}</span>
       <strong>{label(latestRunning.toolName)}</strong> <span className="cc-call-args">{getToolPreview(latestRunning)}</span>
       {runningStarted !== undefined && <span> · {formatElapsed(now - runningStarted)}</span>}
     </div>}
-    {open && <div className="cc-compact-detail">
+    {open && <div ref={detailRef} className="cc-compact-detail">
       {entries.map(({ item, block, suppressAbort }) => (
         <Fragment key={`${item.key ?? item.idx}-${block.toolCallId}`}>
           {item.render({ blocks: [block], detail: true, suppressAbort, avoidRef: false })}
         </Fragment>
       ))}
+      {entries.length > 2 && <button type="button" className="cc-collapse-bar" aria-expanded="true" onClick={collapseFromBottom}>
+        Show less <CcChevron />
+      </button>}
     </div>}
   </div>;
 }
@@ -237,9 +260,10 @@ export function planCompactTurn(items: CompactItem[], results: Results, partial:
   return { calls: [...calls.values()], rows };
 }
 
-function CompactSummary({ calls, results, partial, running, live, tokens, startedAt, endedAt, open, toggle }: {
+function CompactSummary({ calls, results, partial, running, live, tokens, startedAt, endedAt, open, toggle, buttonRef }: {
   calls: ToolCallContent[]; results: Results; partial: Results; running: RunningTools;
   live: boolean; tokens: number; startedAt?: number; endedAt?: number; open: boolean; toggle: () => void;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 }) {
   const now = useNow(1000, live);
   const latest = calls.findLast(call => running.has(call.toolCallId)) ?? calls.at(-1);
@@ -251,9 +275,9 @@ function CompactSummary({ calls, results, partial, running, live, tokens, starte
   const summary = live ? `Running…${age ? ` · ${age}` : ""}` : age ? `Ran for ${age}` : "Ran";
   const detailLabel = calls.length > 0 ? compactCounts(calls) : "thinking";
   return <>
-    <button type="button" className="cc-batch-toggle cc-compact-summary" aria-expanded={open} onClick={toggle}>
-      <span>{summary} · {detailLabel}{live && tokens > 0 && ` · ↓ ${tokens.toLocaleString()} tokens`}</span>
-      <span> · {open ? "show less" : "click to show more"}</span>
+    <button ref={buttonRef} type="button" className="cc-batch-toggle cc-compact-summary" aria-expanded={open} onClick={toggle}>
+      <span className="cc-summary-text">{summary} · {detailLabel}{live && tokens > 0 && ` · ↓ ${tokens.toLocaleString()} tokens`}</span>
+      <span className="cc-toggle-pill">{open ? "Show less" : "Show more"} <CcChevron /></span>
     </button>
     {live && !open && latest && <div className="cc-batch-line">
       <span aria-hidden="true" className={started !== undefined ? "cc-spin" : completed ? "cc-ok" : undefined}>{started !== undefined ? "⋮" : completed ? "✓" : "·"}</span>
@@ -274,6 +298,25 @@ export function CcCompactTurn({ items, results, partial, running, live, tokens, 
   const [expanded, setExpanded] = useState(false);
   useLayoutEffect(() => { if (reveal) setExpanded(true); }, [reveal]);
   const open = expanded || reveal;
+  const headerRef = useRef<HTMLButtonElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const userOpenedRef = useRef(false);
+
+  useEffect(() => {
+    if (!open || !userOpenedRef.current) return;
+    userOpenedRef.current = false;
+    const frame = requestAnimationFrame(() => revealExpandedRegion(headerRef.current, detailRef.current));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const toggle = () => {
+    userOpenedRef.current = !open;
+    setExpanded(!open);
+  };
+  const collapseFromBottom = () => {
+    setExpanded(false);
+    requestAnimationFrame(() => keepHeaderInView(headerRef.current));
+  };
   const startedAt = items[0]?.message.timestamp;
   const endedAt = items.reduce<number | undefined>((latest, { message }) => {
     if (message.role !== "assistant" && message.role !== "toolResult") return latest;
@@ -301,16 +344,23 @@ export function CcCompactTurn({ items, results, partial, running, live, tokens, 
     for (const row of detailRows) if (!row.show) register(row.item.idx, el);
   }}>
     <CompactSummary calls={calls} results={results} partial={partial} running={running} live={live} tokens={tokens}
-      startedAt={startedAt} endedAt={endedAt} open={open} toggle={() => setExpanded(!open)} />
+      startedAt={startedAt} endedAt={endedAt} open={open} toggle={toggle} buttonRef={headerRef} />
+    {open && detailRows.length > 0 && <div ref={detailRef} className="cc-compact-detail">
+      {detailRows.map(({ item, details, show }) => (
+        <Fragment key={item.key ?? item.idx}>
+          {item.render({ blocks: details!, detail: true, avoidRef: show })}
+        </Fragment>
+      ))}
+      {(detailRows.length > 1 || calls.length > 2) && <button type="button" className="cc-collapse-bar" aria-expanded="true" onClick={collapseFromBottom}>
+        Show less <CcChevron />
+      </button>}
+    </div>}
   </div> : emptyLiveStatus;
 
   return <CcToolActivity.Provider value={running}>
-    {rows.map(({ item, show, visible, details, suppressAbort }, index) => <Fragment key={item.key ?? item.idx}>
+    {rows.map(({ item, show, visible, suppressAbort }, index) => <Fragment key={item.key ?? item.idx}>
       {index === summaryInsertIdx && summaryNode}
       {!visible ? item.render() : show && item.render({ blocks: visible, suppressAbort })}
-      {open && details?.length ? <div className="cc-compact-detail">
-        {item.render({ blocks: details, detail: true, avoidRef: show })}
-      </div> : null}
     </Fragment>)}
     {summaryInsertIdx === rows.length && summaryNode}
     {footer}

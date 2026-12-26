@@ -1,6 +1,7 @@
 "use client";
 
 import { label } from "./OptionalCallView";
+import { CcChevron } from "./cc-disclosure";
 
 export interface CcToolExpansion {
   expanded: boolean;
@@ -22,6 +23,6 @@ export function CcToolHeader({ name, preview, duration, status, statusLabel, exp
     {preview && <span className="cc-call-args" title={preview}>{preview}</span>}
     {statusLabel && <span className="cc-tool-hint">· {statusLabel}</span>}
     {duration !== undefined && <span className="cc-tool-hint">· {duration}s</span>}
-    <span className="cc-tool-hint" aria-hidden="true">{expansion.expanded ? "▴" : "▾"}</span>
+    <span className="cc-tool-hint cc-tool-chevron-wrap" aria-hidden="true"><CcChevron /></span>
   </button>;
 }

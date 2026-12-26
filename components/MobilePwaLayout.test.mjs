@@ -127,3 +127,18 @@ test("keeps Settings › MCP usable in the 190px phone sidebar", () => {
     .filter((name) => name.startsWith("mcp-")));
   assert.deepEqual([...rendered].filter((name) => !styled.has(name)).sort(), []);
 });
+
+test("keeps ccstyle disclosures, thinking blocks, and scroll regions touch-friendly on mobile", async () => {
+  const messageViewSource = await readFile(new URL("./MessageView.tsx", import.meta.url), "utf8");
+  const optionalCallSource = await readFile(new URL("./OptionalCallView.tsx", import.meta.url), "utf8");
+  assert.match(messageViewSource, /className="thinking-block-toggle"/);
+  assert.match(optionalCallSource, /className="cc-rendered-actions"/);
+  assert.match(nativeThemeSource, /@media \(pointer: coarse\) \{[\s\S]*?\.thinking-block-toggle \{[\s\S]*?min-width: 36px/);
+  assert.match(nativeThemeSource, /@media \(pointer: coarse\) \{[\s\S]*?\.chat-scroll-to-bottom \{[\s\S]*?min-width: 44px/);
+  assert.match(nativeThemeSource, /@media \(max-width: 640px\) \{[\s\S]*?\.cc-batch-toggle, \.cc-turn-toggle \{[\s\S]*?min-height: 36px;[\s\S]*?flex-wrap: wrap;/);
+  // Phone portrait must keep the ccstyle terminal look rather than Desktop's bordered tool cards.
+  const phoneCc = nativeThemeSource.slice(nativeThemeSource.indexOf("/* Phone portrait keeps the ccstyle"));
+  assert.doesNotMatch(phoneCc.slice(0, phoneCc.indexOf("\n}\n")), /border: var\(--hairline\)|background: var\(--bg-panel\)|position: sticky/);
+  assert.match(nativeThemeSource, /@media \(pointer: coarse\) \{[\s\S]*?\.chat-composer-controls button, \.chat-project-context \{[\s\S]*?min-height: 36px;/);
+  assert.match(nativeThemeSource, /\.cc-tool-rendered-body \{[\s\S]*?overscroll-behavior-x: contain;/);
+});

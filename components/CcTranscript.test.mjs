@@ -96,7 +96,7 @@ test("default mode groups consecutive groupable calls inline and keeps edit/writ
   assert.deepEqual(nodes.map(n => n.kind), ["group", "slice", "slice", "slice"]);
   assert.equal(nodes[0].entries.length, 3);
   const html = renderDefault({ items, results });
-  assert.match(html, /Multiple Tools.*2 done · 1 failed.*Bash×1, Read×2.*click to show more/);
+  assert.match(html, /Multiple Tools.*2 done · 1 failed.*Bash×1, Read×2.*Show more/);
   // Collapsed to header line: individual grouped tool IDs are hidden until expanded.
   assert.doesNotMatch(html, /cc-compact-detail/);
   assert.match(html, /e1/);
@@ -121,4 +121,21 @@ test("compact mode drops empty text blocks and places the summary before the fin
   const answerIdx = html.indexOf("Final answer.");
   const footerIdx = html.indexOf("test-footer");
   assert.ok(summaryIdx > -1 && answerIdx > summaryIdx && footerIdx > answerIdx);
+});
+
+test("compact mode always expands details downward directly below the summary toggle", () => {
+  const thinking = { type: "thinking", thinking: "step-plan", deferred: true };
+  const items = [
+    item(0, [thinking, tool("bash", "b1"), tool("read", "r1")]),
+    item(1, [tool("read", "r2")]),
+    item(2, [{ type: "text", text: "Final answer." }], "stop"),
+  ];
+  const html = render({ items, revealIndex: 0, searchBlock: thinking });
+  const summaryIdx = html.indexOf("cc-compact-summary");
+  const detailIdx = html.indexOf("cc-compact-detail");
+  const detailContentIdx = html.indexOf("step-plan");
+  const answerIdx = html.indexOf("Final answer.");
+  assert.ok(summaryIdx > -1 && detailIdx > summaryIdx && detailContentIdx > detailIdx && answerIdx > detailContentIdx);
+  assert.match(html, /Show less/);
+  assert.match(html, /cc-collapse-bar/);
 });

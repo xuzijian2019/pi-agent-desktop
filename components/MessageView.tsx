@@ -1150,7 +1150,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
   }, [expanded, block.deferred, content, sessionId, entryId, blockIndex]);
 
   return (
-    <div style={{
+    <div className="thinking-block-card" style={{
       display: "flex", alignItems: "flex-start", gap: 6, minWidth: 0,
       border: "var(--hairline) solid var(--border)",
       borderRadius: "var(--radius-md)",
@@ -1162,6 +1162,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
     }}>
       <button
         type="button"
+        className="thinking-block-toggle"
         aria-expanded={expanded}
         aria-label={`${t("i18n.thinking")}${preview ? `: ${preview}` : ""}`}
         title={t("i18n.thinking")}
