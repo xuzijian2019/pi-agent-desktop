@@ -72,8 +72,32 @@ exports.render = async function ({ file, callId, width, expanded, theme }) {
   const { calls, cwd } = await load(file);
   const call = calls.get(callId);
   if (!call?.result || call.result.content?.some(item => item.type === "image")) return null;
-  return settled(() => draw(call, theme, cwd, width, expanded));
+  return settled(() => fitCollapsed(w => draw(call, theme, cwd, w, expanded), width, expanded));
 };
+
+const HINT = " · click to show more";
+const TERMINAL_TOKEN = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|[\s\S]/gu;
+const isEscape = token => token.length > 1 && token.charCodeAt(0) === 0x1b;
+const plain = line => (line.match(TERMINAL_TOKEN) ?? []).filter(token => !isEscape(token)).join("");
+
+/** Drops the visible tail after `keep` characters but keeps its style codes, so colours still close. */
+function keepVisible(line, keep) {
+  let seen = 0;
+  return (line.match(TERMINAL_TOKEN) ?? []).filter(token => isEscape(token) || seen++ < keep).join("");
+}
+
+// Desktop rows are clickable and carry a chevron, so on narrow widths the CLI hint gives its room back to the summary.
+function fitCollapsed(drawAt, width, expanded) {
+  const lines = drawAt(width);
+  if (expanded || !lines?.length) return lines;
+  const last = plain(lines.at(-1));
+  if (!last.endsWith(HINT) || !last.trimStart().startsWith("↳")) return lines;
+  const wide = drawAt(width + HINT.length);
+  const wideLast = wide?.length === lines.length ? plain(wide.at(-1)) : undefined;
+  if (!wideLast?.endsWith(HINT) || wideLast === last) return lines;
+  return [...lines.slice(0, -1), keepVisible(wide.at(-1), [...wideLast].length - [...HINT].length)];
+}
+exports.fitCollapsed = fitCollapsed;
 
 // The CLI repaints when Shiki's colours arrive; Desktop answers once, so wait for them (bounded).
 async function settled(paint) {
@@ -88,7 +112,7 @@ exports.renderLive = function ({ session, callId, width, expanded, theme }) {
   syncConfig();
   const call = liveCall(session, callId);
   if (!call || call.result.content?.some(item => item.type === "image")) return null;
-  return draw(call, theme, call.cwd, width, expanded, call.startedAt);
+  return fitCollapsed(w => draw(call, theme, call.cwd, w, expanded, call.startedAt), width, expanded);
 };
 
 exports.summary = async function (file, lastId, anchorId) {

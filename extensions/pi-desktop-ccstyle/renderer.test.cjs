@@ -9,7 +9,7 @@ const agentDir = mkdtempSync(join(tmpdir(), "ccstyle-agent-"));
 test.after(() => rm(agentDir, { recursive: true, force: true }));
 process.env.PI_CODING_AGENT_DIR = agentDir;
 writeFileSync(join(agentDir, "pi-cc-extensions.json"), JSON.stringify({ writeDiffCollapsedLines: 10 }));
-const { render } = require("./desktop.cjs");
+const { render, fitCollapsed } = require("./desktop.cjs");
 const theme = { fg: (_key, text) => text, bg: (_key, text) => text, bold: text => text, getFgAnsi: () => "", getBgAnsi: () => "" };
 
 test("Pi loads the extension and discovers /cc-calls", async () => {
@@ -209,4 +209,19 @@ test("compact mode draws edit with the same rich diff as mode on", async t => {
   assert.match(plain, /x = 2/);
   assert.doesNotMatch(plain, /oldText/);
   assert.equal(compact, on);
+});
+
+test("narrow collapsed rows give the CLI hint's room back to the summary", () => {
+  const dim = text => `\x1b[2m${text}\x1b[22m`;
+  const row = width => {
+    const body = "26 lines returned · 1.8s";
+    const room = width - 5 - 21;
+    const shown = body.length <= room ? body : `${body.slice(0, room - 1)}…`;
+    return ["✓ Bash ls", dim(`   ↳ ${shown}`) + dim(" · click to show more")];
+  };
+  const narrow = fitCollapsed(row, 40, false);
+  assert.equal(narrow[1].replace(/\x1b\[[0-9;]*m/g, ""), "   ↳ 26 lines returned · 1.8s");
+  assert.match(narrow[1], /\x1b\[22m$/);
+  assert.deepEqual(fitCollapsed(row, 80, false), row(80));
+  assert.deepEqual(fitCollapsed(row, 40, true), row(40));
 });
