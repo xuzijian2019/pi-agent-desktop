@@ -142,3 +142,11 @@ test("keeps ccstyle disclosures, thinking blocks, and scroll regions touch-frien
   assert.match(nativeThemeSource, /@media \(pointer: coarse\) \{[\s\S]*?\.chat-composer-controls button, \.chat-project-context \{[\s\S]*?min-height: 36px;/);
   assert.match(nativeThemeSource, /\.cc-tool-rendered-body \{[\s\S]*?overscroll-behavior-x: contain;/);
 });
+
+test("expanding a ccstyle call keeps the previous frame instead of flashing the native card", async () => {
+  const source = await readFile(new URL("./OptionalCallView.tsx", import.meta.url), "utf8");
+  // The shown lines follow the call, not the exact request key, so a toggle refetch keeps them on screen.
+  assert.match(source, /const lines = frame && frame\.call === call \? frame\.lines : null;/);
+  assert.match(source, /expanded: expanded && \(unavailable \|\| !rendererReady \|\| !session\)/);
+  assert.match(source, /probe\.className = "cc-tool-rendered-body";[\s\S]*?max-width:none/);
+});

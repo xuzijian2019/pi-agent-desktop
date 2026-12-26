@@ -91,7 +91,8 @@ export function OptionalCallView({ session, call, hasResult, live, defaultExpand
   const url = rendererReady && session && width && surface ? `/api/sessions/${encodeURIComponent(session)}/cc-calls?${new URLSearchParams({
     call, width: String(width), expanded: expanded ? "1" : "0", ...surface })}` : null;
   const frameKey = url && JSON.stringify([url, hasResult, live]);
-  const [frame, setFrame] = useState<{ key: string; lines: string[] } | null>(null);
+  const [frame, setFrame] = useState<{ key: string; call: string; lines: string[] } | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
   useEffect(() => {
     const el = host.current;
     if (!el || !session) return;
@@ -133,25 +134,31 @@ export function OptionalCallView({ session, call, hasResult, live, defaultExpand
       }
       if (abort.signal.aborted) return;
       if (Array.isArray(lines) && lines.length && lines.every(line => typeof line === "string")) {
-        setFrame({ key, lines });
+        setFrame({ key, call, lines });
+        setUnavailable(false);
         misses = 0;
         if (isLive) timer = setTimeout(refresh, 500);
+      } else if (retry && misses++ < 3) {
+        timer = setTimeout(refresh, 250);
       } else {
         setFrame(null);
-        if (retry && misses++ < 3) timer = setTimeout(refresh, 250);
+        setUnavailable(true);
       }
     }
     void refresh();
     return () => { abort.abort(); clearTimeout(timer); };
-  }, [url, frameKey]);
-  const lines = frame && frame.key === frameKey ? frame.lines : null;
+  }, [url, frameKey, call]);
+  // Keep the previous ccstyle frame while a toggle or resize refetches, so the native fallback never flashes in between.
+  const lines = frame && frame.call === call ? frame.lines : null;
+  const fresh = frame?.key === frameKey;
   useEffect(() => {
-    if (!expanded || !userOpenedRef.current || !lines) return;
+    if (!expanded || !userOpenedRef.current || !lines || !fresh) return;
     userOpenedRef.current = false;
     const frameId = requestAnimationFrame(() => revealExpandedRegion(headerRef.current, bodyRef.current ?? headerRef.current));
     return () => cancelAnimationFrame(frameId);
-  }, [expanded, lines]);
-  if (!lines) return <div ref={host}>{fallback({ expanded, toggle })}</div>;
+  }, [expanded, lines, fresh]);
+  // Until the first ccstyle frame arrives, only the one-line header shows; the native body is for a missing renderer.
+  if (!lines) return <div ref={host}>{fallback({ expanded: expanded && (unavailable || !rendererReady || !session), toggle })}</div>;
   const headerLine = lines[0];
   const bodyLines = lines.slice(1);
   const handlePreviewClick = () => {
@@ -166,7 +173,7 @@ export function OptionalCallView({ session, call, hasResult, live, defaultExpand
       copyTimerRef.current = setTimeout(() => setCopied(false), 1600);
     }).catch(() => {});
   };
-  return <div ref={host} className="cc-tool-rendered-wrap" data-expanded={expanded ? "true" : "false"}>
+  return <div ref={host} className="cc-tool-rendered-wrap" data-expanded={expanded ? "true" : "false"} aria-busy={fresh ? undefined : true}>
     <button ref={headerRef} type="button" className="cc-tool-rendered cc-tool-rendered-header" aria-expanded={expanded} onClick={toggle}>
       <CcTerminalText lines={[headerLine]} />
       <CcChevron />
@@ -174,7 +181,7 @@ export function OptionalCallView({ session, call, hasResult, live, defaultExpand
     {bodyLines.length > 0 && <div ref={bodyRef} className={expanded ? "cc-tool-rendered-body" : "cc-tool-rendered-body is-preview"}
       onClick={!expanded ? handlePreviewClick : undefined}>
       <CcTerminalText lines={bodyLines} />
-      {expanded && <div className="cc-rendered-actions">
+      {expanded && fresh && <div className="cc-rendered-actions">
         <button type="button" className="cc-collapse-bar cc-copy-bar" onClick={copyBody}>
           {copied ? "Copied" : "Copy output"}
         </button>

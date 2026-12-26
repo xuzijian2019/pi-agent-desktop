@@ -12295,6 +12295,7 @@ button[aria-expanded="true"] .cc-toggle-chevron { transform: rotate(180deg); }
 }
 .cc-rendered-actions .cc-collapse-bar { margin-top: 0; }
 .cc-tool-rendered-body.is-preview { cursor: pointer; }
+.cc-tool-rendered-wrap[aria-busy="true"] .cc-tool-rendered-body { opacity: .65; transition: opacity 120ms ease; }
 .cc-tool-rendered-body.is-preview:hover { opacity: 0.92; }
 /* Background runs and gutter cells fill the whole row, so consecutive diff rows join into one block. */
 .cc-terminal span[style*="background"], .cc-cell { display: inline-block; height: var(--cc-row); vertical-align: top; }
@@ -12366,6 +12367,11 @@ button[aria-expanded="true"] .cc-toggle-chevron { transform: rotate(180deg); }
     padding: 8px 13px;
     overflow-wrap: anywhere;
   }
+  /* Expanded thinking reads as a step note: the icon column and body inset shrink to the phone gutter. */
+  .thinking-block-card { padding: 6px 8px !important; }
+  .thinking-block-toggle[aria-expanded="true"] { min-width: 20px !important; width: 20px !important; }
+  .thinking-block-body { padding: 0 2px !important; font-size: 12px !important; }
+  .sidebar-search-input { text-overflow: ellipsis; }
 }
 @media (max-width: 480px) {
   .chat-window { --chat-column-padding: 12px; }

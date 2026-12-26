@@ -1193,6 +1193,7 @@ export function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex 
       </button>
       {expanded && (
         <div
+          className="thinking-block-body"
           style={{
             padding: "8px 10px",
             color: error ? "var(--danger)" : "var(--text-muted)",
